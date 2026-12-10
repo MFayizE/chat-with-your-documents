@@ -27,6 +27,12 @@ const app = createApp();
 const server = app.listen(config.PORT, () => {
   log.info("api listening", { port: config.PORT, answerModel: config.ANSWER_MODEL, embeddingModel: config.EMBEDDING_MODEL });
 });
+// The web server proxies every request here over pooled keep-alive connections. With Node's
+// default keepAliveTimeout (5 s), a request the proxy sends on an idle socket just as this server
+// closes it fails with ECONNRESET, which the user sees as a 500 (for example an upload a few
+// seconds after signing in). Keep idle sockets open longer than the proxy does, so it closes first.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 // Clients that send "Expect: 100-continue" (curl, many SDKs) wait for a go-ahead before sending the
 // body. Refuse an oversized upload at that point, so its bytes are never sent.
