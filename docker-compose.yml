@@ -1,0 +1,42 @@
+# One command: `docker compose up --build`, then open http://localhost:3000
+# Needs GEMINI_API_KEY in a .env file next to this one (see .env.example).
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: virallens
+      POSTGRES_PASSWORD: virallens
+      POSTGRES_DB: virallens
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U virallens"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://virallens:virallens@db:5432/virallens
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+      APP_ORIGIN: http://localhost:3000
+      PORT: "4000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

@@ -1,0 +1,20 @@
+{
+  "name": "virallens-docs-chat",
+  "private": true,
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "db": "docker compose up -d db",
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w api\" \"npm run dev -w web\"",
+    "build": "npm run build -w api && npm run build -w web",
+    "test": "npm test -w api",
+    "lint": "npm run lint -w api && npm run lint -w web",
+    "eval": "npm run eval -w api",
+    "fixtures": "npm run fixtures -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0"
+  }
+}
