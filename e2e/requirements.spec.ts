@@ -93,6 +93,33 @@ test("documents are private: another account sees nothing and cannot reach them 
   expect((await page.request.get(`/api/documents/${id}/file`)).status()).toBe(200);
 });
 
+test("documents are private: the next account in the same tab sees nothing of the last one", async ({ page }) => {
+  // Clicks only, no page.goto: a client-side navigation is what could carry state across.
+  const first = await signUp(page);
+  await upload(page, "acme-leave-policy-v1.pdf");
+  await waitReady(page, "acme-leave-policy-v1.pdf");
+  await ask(page, "Annual leave days accrues monthly?");
+  await expect(lastAnswer(page)).toContainText("18 days");
+
+  await page.getByRole("button", { name: first }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  // Signing out is a full page load; wait for it before typing into the new page.
+  await page.waitForURL(/\/login$/);
+  await page.waitForLoadState("load");
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+  // Next.js keeps the (empty) sign-in form mounted but hidden after this in-session navigation.
+  await page.getByLabel("Email").filter({ visible: true }).fill(`e2e-${Date.now()}-second@example.com`);
+  await page.getByLabel("Password").filter({ visible: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await expect(page.getByRole("heading", { name: "Start by uploading a document" })).toBeVisible();
+  await expect(page.getByText("18 days")).toHaveCount(0);
+  await expect(page.getByText("Annual leave days accrues monthly?")).toHaveCount(0);
+  await expect(page.getByText("acme-leave-policy-v1.pdf")).toHaveCount(0);
+});
+
 test("a newer version replaces the old one: answers switch, and old answers are labeled", async ({ page }) => {
   await signUp(page);
   await upload(page, "acme-leave-policy-v1.pdf");

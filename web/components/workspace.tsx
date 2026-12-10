@@ -1,19 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Check, ChevronDown, FileSearch, Files, Loader2, LogOut, Menu as MenuIcon, MessageSquarePlus, Quote, Trash2, Upload, UserRound, X } from "lucide-react";
 import { api, ApiError, plural, type Citation, type Conversation, type Doc, type Message, type User } from "@/lib/api";
 import { AssistantMessage } from "./answer";
 import { DocumentsPanel } from "./documents-panel";
 import { Logo } from "./logo";
+import { crossAccountBoundary } from "@/lib/navigation";
 import { SourcePanel } from "./source-panel";
 import { Menu, MenuItem, useChoice } from "./ui";
 
 type Pending = { question: string; error: string | null; documentIds: string[] | null };
 
 export function Workspace() {
-  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -37,10 +36,10 @@ export function Workspace() {
 
   const handleAuthError = useCallback(
     (err: unknown) => {
-      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+      if (err instanceof ApiError && err.status === 401) crossAccountBoundary("/login");
       else setToast(err instanceof ApiError ? err.message : "Something went wrong.");
     },
-    [router, setToast],
+    [setToast],
   );
 
   const refreshDocs = useCallback(() => api.documents().then((r) => setDocs(r.documents)).catch(handleAuthError), [handleAuthError]);
@@ -57,8 +56,8 @@ export function Workspace() {
         void refreshDocs();
         void refreshConversations();
       })
-      .catch(() => router.replace("/login"));
-  }, [router, refreshDocs, refreshConversations]);
+      .catch(() => crossAccountBoundary("/login"));
+  }, [refreshDocs, refreshConversations]);
 
   // Poll while anything is indexing.
   const indexing = docs?.some((d) => d.pending && (d.pending.status === "queued" || d.pending.status === "processing"));
@@ -148,7 +147,7 @@ export function Workspace() {
 
   async function logout() {
     await api.logout().catch(() => undefined);
-    router.replace("/login");
+    crossAccountBoundary("/login");
   }
 
   async function deleteAccount() {
@@ -161,7 +160,7 @@ export function Workspace() {
     if (!pick) return;
     try {
       await api.deleteAccount(pick.text);
-      router.replace("/signup");
+      crossAccountBoundary("/signup");
     } catch (err) {
       handleAuthError(err);
     }
