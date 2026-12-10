@@ -101,7 +101,7 @@ Statements that fail are dropped and the user is told how many. The quote shown 
 
 **2. One Postgres for everything.** Users, files, chunks, vectors and chats live in one database. Deleting or replacing a document is a single transaction, and privacy is enforced in one place. A separate vector database would add a second copy of the data that can lag behind a delete. Search is an exact scan over one user's chunks (b-tree on `user_id`) rather than a global ANN index: per-user collections are small, exact search has perfect recall, and ANN indexes with a per-user filter lose recall. The scale path is HNSW with pgvector iterative scans, or partitioning by user.
 
-**3. Hybrid retrieval.** Vector search alone misses exact strings like `14.2`, `INV-0042` or `18%`; keyword search alone misses paraphrases. Reciprocal rank fusion combines them without tuning score scales.
+**3. Hybrid retrieval.** Vector search alone misses exact strings like `14.2`, `INV-0042` or `18%`; keyword search alone misses paraphrases. Reciprocal rank fusion combines them without tuning score scales. It also gives a fallback: if Gemini's embedding model is down while the answer model works, questions are searched by keyword only. That search may only produce verified answers. If it finds nothing, the user is told the AI service is busy, not that the answer is missing from their documents, because the search may have missed a paraphrase.
 
 **4. Parse PDFs in code.** pdf.js plus a layout pass is free, fast and keeps documents away from yet another service. The cost: scanned PDFs are not supported (they are detected and reported), and unusual layouts can still come out imperfect.
 
@@ -120,6 +120,7 @@ Statements that fail are dropped and the user is told how many. The quote shown 
 - **Password reset, email verification, SSO.** They need email infrastructure. Password reset is the most important missing piece for real users.
 - **Sharing and teams.** The privacy model is single-owner on purpose; sharing needs a permission model designed up front, not bolted on.
 - **Spreadsheets, slides and images.** Different extraction problems; PDF, DOCX, text and Markdown cover the documents described in the brief.
+- **A second AI provider, or users' own API keys.** A second provider (say OpenAI or Anthropic) as a server-side fallback would keep answers going through a full Gemini outage, but it needs a second account and its own eval run, and switching embedding providers means re-indexing every document. Letting users paste their own keys would mean storing other people's secrets. Today a Gemini outage degrades to a clear "busy, try again" message, uploads retry on their own, and answers fall back to a smaller Gemini model.
 - **An LLM judge for every answer.** It would catch misreadings that a real quote can hide (see risk 1), but doubles cost and latency. Better as a targeted check for high-stakes questions.
 
 ## Biggest risks
@@ -142,12 +143,12 @@ Statements that fail are dropped and the user is told how many. The quote shown 
 
 ## Tests and evaluation
 
-**Tests** (`npm test`, 53 tests) run against a real Postgres with a deterministic fake model:
+**Tests** (`npm test`, 55 tests) run against a real Postgres with a deterministic fake model:
 
 - quote and number verification, including quotes with a gap, figures from a neighboring table row, and numbers that appear only in the question;
 - PDF table extraction and page mapping; chunking (header repetition across chunks, pages and running headers, and data rows not mistaken for headers); strict UTF-8 decoding;
 - the HTTP API: sign-up and login, CSRF origin check, upload and indexing, verified answers, not-found, duplicate uploads, privacy between two users (including retrieval by a foreign document id), version swap, delete with redaction, and account deletion;
-- timing and failure: a document deleted while it is being indexed or while an answer quoting it is being written, a busy AI service (retry with backoff, then Retry and Dismiss), oversized uploads, AI-directed text flagged by page, and a daily question limit that deleting conversations does not reset.
+- timing and failure: a document deleted while it is being indexed or while an answer quoting it is being written, a busy AI service (retry with backoff, then Retry and Dismiss; keyword-only search when the embedding model is down), oversized uploads, AI-directed text flagged by page, and a daily question limit that deleting conversations does not reset.
 
 **Browser tests** (`npm run e2e`, Playwright): one test per user quote above, plus upload edge cases and a phone layout, through the real web app and API with the offline stand-in model and a separate `virallens_e2e` database. They check, among other things, that the highlighted quote and the "open at page" link point at the right page, that a second account cannot reach the first one's file by id, that an old answer is labeled "older version" after a swap, that HTML in a document renders as text, and that a deleted account can no longer sign in. They need Postgres from `npm run db` and start their own servers on ports 4100 and 3100. They use the installed Edge; set `E2E_CHANNEL=chrome` for Chrome.
 

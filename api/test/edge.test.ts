@@ -20,6 +20,7 @@ import { safeMissing } from "../src/rag/answer.js";
 
 type Hooks = {
   onEmbed?: () => Promise<void> | void;
+  failQueryEmbeds?: boolean;
   onAnswer?: () => Promise<void> | void;
   failEmbeds?: number;
 };
@@ -36,7 +37,10 @@ const provider: LlmProvider = {
     }
     return texts.map(hashEmbed);
   },
-  embedQuery: (t) => fake.embedQuery(t),
+  async embedQuery(t) {
+    if (hooks.failQueryEmbeds) throw new ProviderUnavailableError("embedding model down");
+    return fake.embedQuery(t);
+  },
   async generateJson(req) {
     if ("summary" in ((req.schema.properties as object) ?? {})) {
       summaries++;
@@ -143,6 +147,35 @@ describe("a busy AI service", () => {
     expect(ready.current.versionNumber).toBe(1);
     expect(ready.pending).toBeNull();
     await carol.post(`/api/documents/${id}/retry`).expect(409);
+  });
+
+  it("still answers by keyword search when only the embedding model is down", async () => {
+    const up = await carol.post("/api/documents").attach("file", doc("Keyword fallback."), "keywords.md").expect(202);
+    await drainQueue();
+    hooks.failQueryEmbeds = true;
+    try {
+      const res = await carol
+        .post("/api/chat")
+        .send({ question: "How much annual leave?", documentIds: [up.body.document.id] })
+        .expect(200);
+      const answer = res.body.messages[1];
+      expect(answer.outcome).toBe("answered");
+      expect(answer.citations[0].quote).toContain("Annual leave");
+    } finally {
+      hooks.failQueryEmbeds = false;
+    }
+  });
+
+  it("never says 'not in your documents' after a keyword-only search finds nothing", async () => {
+    const before = await count("question_log WHERE user_id = $1", [carolId]);
+    hooks.failQueryEmbeds = true;
+    try {
+      const res = await carol.post("/api/chat").send({ question: "Zebra quantum marmalade?" }).expect(503);
+      expect(res.body.error).toMatch(/busy/);
+    } finally {
+      hooks.failQueryEmbeds = false;
+    }
+    expect(await count("question_log WHERE user_id = $1", [carolId])).toBe(before);
   });
 
   it("can dismiss a failed new version and keep the current one, with its file bytes deleted", async () => {

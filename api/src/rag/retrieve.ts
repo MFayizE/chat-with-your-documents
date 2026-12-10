@@ -1,5 +1,6 @@
 import type { Db } from "../db/pool.js";
-import { provider } from "../llm/provider.js";
+import { ProviderUnavailableError, provider } from "../llm/provider.js";
+import { log } from "../log.js";
 
 export type Retrieved = {
   chunkId: string;
@@ -30,13 +31,30 @@ const RRF_K = 60;
  * Privacy: the user_id filter is applied to chunks AND documents inside the query, and only
  * the current version of each document is joined, so old versions can never be returned.
  */
-export async function retrieve(
+export type SearchResult = {
+  sources: Retrieved[];
+  /**
+   * The AI service could not turn the question into a vector, so only keyword search ran. It
+   * still finds exact words, but it misses paraphrases: an empty or unhelpful result does not
+   * mean the answer is absent from the documents.
+   */
+  keywordOnly: boolean;
+};
+
+export async function search(
   db: Db,
   userId: string,
   query: string,
   opts: { documentIds?: string[] | null; limit?: number } = {},
-): Promise<Retrieved[]> {
-  const embedding = await provider().embedQuery(query);
+): Promise<SearchResult> {
+  let embedding: number[] | null = null;
+  try {
+    embedding = await provider().embedQuery(query);
+  } catch (err) {
+    // The embedding model can be down while the answer model still works.
+    if (!(err instanceof ProviderUnavailableError)) throw err;
+    log.warn("query embedding unavailable, searching by keyword only", { userId });
+  }
   const { rows } = await db.query(
     `WITH scope AS (
        SELECT c.id, c.embedding, c.tsv
@@ -48,7 +66,8 @@ export async function retrieve(
      vec AS (
        SELECT id, 1 - (embedding <=> $3::vector) AS sim,
               row_number() OVER (ORDER BY embedding <=> $3::vector) AS r
-       FROM scope ORDER BY embedding <=> $3::vector LIMIT ${CANDIDATES}
+       FROM scope WHERE $3::vector IS NOT NULL
+       ORDER BY embedding <=> $3::vector LIMIT ${CANDIDATES}
      ),
      kw AS (
        SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, q) DESC) AS r
@@ -73,9 +92,18 @@ export async function retrieve(
      WHERE c.user_id = $1
      ORDER BY f.score DESC
      LIMIT $5`,
-    [userId, opts.documentIds?.length ? opts.documentIds : null, toVector(embedding), keywordQuery(query), opts.limit ?? 8],
+    [userId, opts.documentIds?.length ? opts.documentIds : null, embedding ? toVector(embedding) : null, keywordQuery(query), opts.limit ?? 8],
   );
-  return rows as Retrieved[];
+  return { sources: rows as Retrieved[], keywordOnly: embedding === null };
+}
+
+export async function retrieve(
+  db: Db,
+  userId: string,
+  query: string,
+  opts: { documentIds?: string[] | null; limit?: number } = {},
+): Promise<Retrieved[]> {
+  return (await search(db, userId, query, opts)).sources;
 }
 
 export function toVector(v: number[]): string {

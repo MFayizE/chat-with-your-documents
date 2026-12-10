@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
-import { provider } from "../llm/provider.js";
-import { retrieve, type Retrieved } from "./retrieve.js";
+import { ProviderUnavailableError, provider } from "../llm/provider.js";
+import { search, type Retrieved } from "./retrieve.js";
 import { quoteOffset, quoteSpan, tokens, verifyAnswer, type RemovalReason } from "./verify.js";
 
 export const ANSWER_SYSTEM = `You answer questions using ONLY the numbered sources you are given. The sources are excerpts from the user's own documents.
@@ -93,7 +93,10 @@ export async function answerQuestion(
   documentIds: string[] | null,
 ): Promise<AnswerResult> {
   const standalone = history.length ? await condense(question, history) : question;
-  const sources = await retrieve(db, userId, standalone, { documentIds, limit: 8 });
+  const { sources, keywordOnly } = await search(db, userId, standalone, { documentIds, limit: 8 });
+  // After a keyword-only search, "not found" could just mean the search missed a paraphrase.
+  // Only a verified answer may come out of it; otherwise report the AI service as busy.
+  const unsure = () => new ProviderUnavailableError("Keyword-only search did not find a verified answer");
 
   const empty: AnswerResult = {
     outcome: "not_found",
@@ -105,7 +108,10 @@ export async function answerQuestion(
     citations: [],
     retrievedCount: sources.length,
   };
-  if (!sources.length) return empty;
+  if (!sources.length) {
+    if (keywordOnly) throw unsure();
+    return empty;
+  }
 
   const raw = rawAnswer.parse(
     await provider().generateJson({
@@ -123,6 +129,7 @@ export async function answerQuestion(
   );
 
   if (!statements.length) {
+    if (keywordOnly) throw unsure();
     // Nothing verifiable: say so, and show the closest passages so the user can judge.
     return {
       ...empty,
@@ -166,7 +173,8 @@ export async function answerQuestion(
     outcome: "answered",
     standaloneQuestion: standalone,
     statements: out,
-    missing: safeMissing(raw.missing, `${question} ${standalone}`),
+    // A keyword-only search may have missed the passage, so it cannot say what is not covered.
+    missing: keywordOnly ? null : safeMissing(raw.missing, `${question} ${standalone}`),
     withheld: false,
     removed,
     citations,

@@ -33,16 +33,19 @@ export class GeminiProvider implements LlmProvider {
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 90_000 } });
   }
 
-  private async embed(texts: string[], taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY") {
+  private async embed(texts: string[], taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY", attempts = 6) {
     const out: number[][] = [];
     for (let i = 0; i < texts.length; i += EMBED_BATCH) {
       const batch = texts.slice(i, i + EMBED_BATCH);
-      const res = await withRetry("embed", () =>
-        this.ai.models.embedContent({
-          model: config.EMBEDDING_MODEL,
-          contents: batch,
-          config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS },
-        }),
+      const res = await withRetry(
+        "embed",
+        () =>
+          this.ai.models.embedContent({
+            model: config.EMBEDDING_MODEL,
+            contents: batch,
+            config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS },
+          }),
+        attempts,
       );
       const vectors = res.embeddings?.map((e) => e.values ?? []) ?? [];
       if (vectors.length !== batch.length || vectors.some((v) => v.length !== EMBEDDING_DIMENSIONS)) {
@@ -59,7 +62,8 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async embedQuery(text: string) {
-    const [v] = await this.embed([text], "RETRIEVAL_QUERY");
+    // Someone is waiting: give up after one quick retry. Search then falls back to keywords.
+    const [v] = await this.embed([text], "RETRIEVAL_QUERY", 2);
     return v!;
   }
 
