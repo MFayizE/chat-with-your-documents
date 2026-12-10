@@ -240,13 +240,13 @@ export function Workspace() {
   return (
     <div className="flex h-full">
       {dialog}
-      <aside className="hidden w-80 shrink-0 border-r border-stone-200 bg-stone-50 md:block dark:border-stone-800 dark:bg-stone-950">{sidebar}</aside>
-      {navOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
-          <div className="w-80 max-w-[85%] bg-stone-50 shadow-xl dark:bg-stone-950">{sidebar}</div>
-          <button className="flex-1 bg-black/40" aria-label="Close menu" onClick={() => setNavOpen(false)} />
-        </div>
-      )}
+      {/* One sidebar: a drawer on small screens, a static column from md up. */}
+      <aside
+        className={`fixed inset-y-0 z-40 w-80 max-w-[85%] shrink-0 border-r border-stone-200 bg-stone-50 transition-[left] duration-200 md:static md:max-w-none dark:border-stone-800 dark:bg-stone-950 ${navOpen ? "left-0 shadow-xl" : "-left-80 md:left-0"}`}
+      >
+        {sidebar}
+      </aside>
+      {navOpen && <button className="fixed inset-0 z-30 bg-black/40 md:hidden" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
 
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-2 border-b border-stone-200 px-3 py-2 md:hidden dark:border-stone-800">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /** Small dropdown menu that closes on outside click or Escape. */
 export function Menu({ trigger, children, align = "right" }: { trigger: (open: () => void) => ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
@@ -72,7 +73,7 @@ export function useChoice() {
     setReq(null);
   };
 
-  const element = req ? (
+  const element = req ? createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={() => finish(null)}>
       <div
         role="dialog"
@@ -120,7 +121,8 @@ export function useChoice() {
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   ) : null;
 
   return { choose, element };

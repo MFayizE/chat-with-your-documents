@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Loader2, X } from "lucide-react";
 import { api, ApiError, pages, type Citation, type CitationDetail } from "@/lib/api";
 import { Badge } from "./ui";
@@ -8,6 +8,7 @@ import { Badge } from "./ui";
 /** Shows where a citation came from: the passage around the quote, with the quote highlighted. */
 export function SourcePanel({ citation, onClose }: { citation: Citation; onClose: () => void }) {
   const [detail, setDetail] = useState<{ id: string; data: CitationDetail | null; error: string | null } | null>(null);
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -27,6 +28,11 @@ export function SourcePanel({ citation, onClose }: { citation: Citation; onClose
   }, [onClose]);
 
   const d = detail?.id === citation.id ? detail.data : null;
+
+  // Bring the highlighted words into view; in a long table they can be far down the passage.
+  useEffect(() => {
+    if (d) body.current?.querySelector("mark")?.scrollIntoView({ block: "center" });
+  }, [d]);
   const loading = detail?.id !== citation.id;
   const where = pages(citation.pageStart, citation.pageEnd);
 
@@ -49,7 +55,7 @@ export function SourcePanel({ citation, onClose }: { citation: Citation; onClose
         </button>
       </header>
 
-      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm">
+      <div ref={body} className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm">
         {!citation.isCurrentVersion && (
           <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
