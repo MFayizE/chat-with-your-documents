@@ -25,32 +25,41 @@ export function tokens(s: string): string[] {
   );
 }
 
-/** True if every "..."-separated segment of the quote occurs, in order, in the source. */
-export function quoteInSource(quote: string, source: string): boolean {
-  const segments = quote
-    .split(/\.{3,}|…|\[\.\.\.\]/)
-    .map(tokens)
-    .filter((t) => t.length > 0);
-  const total = segments.reduce((n, s) => n + s.length, 0);
-  if (total < MIN_QUOTE_TOKENS || segments.some((s) => s.length < 2 && segments.length > 1)) return false;
-  const hay = ` ${tokens(source).join(" ")} `;
-  let from = 0;
-  for (const seg of segments) {
-    const idx = hay.indexOf(` ${seg.join(" ")} `, from);
-    if (idx < 0) return false;
-    from = idx + seg.join(" ").length + 1;
-  }
-  return true;
+const ELLIPSIS = /\.{3,}|…|\[\.\.\.\]/;
+
+/**
+ * The quote without a leading or trailing "...", which is harmless. Null if it has a gap in the
+ * middle: "shall ... refund the fee" would otherwise verify against "shall not ... refund the fee".
+ */
+export function cleanQuote(quote: string): string | null {
+  const q = quote
+    .trim()
+    .replace(/^(?:\.{3,}|…|\[\.\.\.\])\s*/, "")
+    .replace(/\s*(?:\.{3,}|…|\[\.\.\.\])$/, "")
+    .trim();
+  return ELLIPSIS.test(q) ? null : q;
 }
 
-/** Character offset of the quote in the source (same tolerance as quoteInSource), or null. */
-export function quoteOffset(source: string, quote: string): number | null {
-  const first = quote.split(/\.{3,}|…|\[\.\.\.\]/)[0] ?? "";
-  const words = first.match(/[\p{L}\p{N}]+/gu);
+/** True if the quote occurs in the source as one unbroken run of words. */
+export function quoteInSource(quote: string, source: string): boolean {
+  const q = cleanQuote(quote);
+  if (q === null) return false;
+  const t = tokens(q);
+  if (t.length < MIN_QUOTE_TOKENS) return false;
+  return ` ${tokens(source).join(" ")} `.includes(` ${t.join(" ")} `);
+}
+
+/** Where the quote sits in the source, as [start, end) character offsets, or null. */
+export function quoteSpan(source: string, quote: string): [number, number] | null {
+  const words = (cleanQuote(quote) ?? "").match(/[\p{L}\p{N}]+/gu);
   if (!words?.length) return null;
   const pattern = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^\\p{L}\\p{N}]+");
   const m = new RegExp(pattern, "iu").exec(source);
-  return m ? m.index : null;
+  return m ? [m.index, m.index + m[0].length] : null;
+}
+
+export function quoteOffset(source: string, quote: string): number | null {
+  return quoteSpan(source, quote)?.[0] ?? null;
 }
 
 const WORD_NUMBERS: Record<string, number> = {
@@ -129,10 +138,17 @@ export function verifyAnswer(raw: RawAnswer, sources: string[], question = ""): 
       removed.push("quote_not_found");
       continue;
     }
+    // Every number must come from the cited passages or the question, and a statement with
+    // numbers must share at least one with its quotes. Otherwise "annual leave is 18 days" could
+    // pass with a quote that says 20 when the user asked "is it 18?", or take a figure from the
+    // neighboring table row.
     const allowed = new Set<string>(fromQuestion);
     for (const c of valid) for (const n of numbersInSource(sources[c.source - 1]!)) allowed.add(n);
-    const unsupported = [...numbersIn(text)].filter((n) => !allowed.has(n));
-    if (unsupported.length) {
+    const quoted = new Set<string>();
+    for (const c of valid) for (const n of numbersInSource(c.quote)) quoted.add(n);
+    const nums = [...numbersIn(text)];
+    const unsupported = nums.filter((n) => !allowed.has(n));
+    if (unsupported.length || (nums.length > 0 && !nums.some((n) => quoted.has(n)))) {
       removed.push("unsupported_number");
       continue;
     }

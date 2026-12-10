@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { provider } from "../llm/provider.js";
 import { retrieve, type Retrieved } from "./retrieve.js";
-import { quoteOffset, tokens, verifyAnswer, type RemovalReason } from "./verify.js";
+import { quoteOffset, quoteSpan, tokens, verifyAnswer, type RemovalReason } from "./verify.js";
 
 export const ANSWER_SYSTEM = `You answer questions using ONLY the numbered sources you are given. The sources are excerpts from the user's own documents.
 
@@ -115,10 +115,11 @@ export async function answerQuestion(
       schema: ANSWER_SCHEMA,
     }),
   );
+  // Numbers are allowed from the user's own words only, not from the rewritten question.
   const { statements, removed } = verifyAnswer(
     raw,
     sources.map((s) => s.content),
-    `${question}\n${standalone}`,
+    question,
   );
 
   if (!statements.length) {
@@ -152,7 +153,10 @@ export async function answerQuestion(
         byKey.set(key, marker);
         const source = sources[c.source - 1]!;
         const page = quotePage(source, c.quote);
-        citations.push({ marker, kind: "cite", source, quote: c.quote.trim(), pageStart: page.start, pageEnd: page.end });
+        // Show the document's own words, not the model's copy of them.
+        const span = quoteSpan(source.content, c.quote);
+        const quote = span ? source.content.slice(span[0], span[1]) : c.quote.trim();
+        citations.push({ marker, kind: "cite", source, quote, pageStart: page.start, pageEnd: page.end });
       }
       return marker;
     }),
@@ -162,7 +166,7 @@ export async function answerQuestion(
     outcome: "answered",
     standaloneQuestion: standalone,
     statements: out,
-    missing: raw.missing.trim() || null,
+    missing: safeMissing(raw.missing, `${question} ${standalone}`),
     withheld: false,
     removed,
     citations,
@@ -200,6 +204,28 @@ async function condense(question: string, history: HistoryTurn[]): Promise<strin
   } catch {
     return question;
   }
+}
+
+// Words a "not covered" note may use besides the question's own.
+const MISSING_WORDS = new Set(
+  (
+    "a an the and or of to in on for with by is are was were be been not no any about whether what which how " +
+    "does do did there this that these those it its your you documents document sources source information " +
+    "mention mentioned mentions cover covered covers coverage provided provide specify specified state stated " +
+    "say says details detail included include includes question part answer answered regarding policy"
+  ).split(" "),
+);
+
+/**
+ * The model's note on what the documents do not cover is unverified text. Show it only when it
+ * just names parts of the question; otherwise a document could put a claim there.
+ */
+export function safeMissing(missing: string, question: string): string | null {
+  const m = missing.trim();
+  if (!m) return null;
+  const known = new Set(tokens(question));
+  const novel = tokens(m).filter((t) => !known.has(t) && !MISSING_WORDS.has(t));
+  return novel.length === 0 ? m : "some of what you asked.";
 }
 
 export function quotePage(s: Pick<Retrieved, "content" | "pageMap" | "pageStart" | "pageEnd">, quote: string) {

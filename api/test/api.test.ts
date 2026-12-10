@@ -196,10 +196,12 @@ describe("delete", () => {
   it("deletes the whole account and everything in it", async () => {
     await bob.post("/api/documents").attach("file", policy(12), "bob.md").expect(202);
     await drainQueue();
-    await bob.delete("/api/auth/account").send({ password: "wrong" }).expect(401);
+    // A wrong password is not an expired session: 403, so the app does not sign the user out.
+    await bob.delete("/api/auth/account").send({ password: "wrong" }).expect(403);
     await bob.delete("/api/auth/account").send({ password: "correct horse battery" }).expect(200);
     expect(await count("documents WHERE user_id = $1", [bobId])).toBe(0);
     expect(await count("chunks WHERE user_id = $1", [bobId])).toBe(0);
+    expect(await count("question_log WHERE user_id = $1", [bobId])).toBe(0);
     await bob.get("/api/auth/me").expect(401);
   });
 });

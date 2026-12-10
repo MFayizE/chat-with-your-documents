@@ -1,4 +1,4 @@
-import type { ChunkDraft, Page } from "./types.js";
+import type { Block, ChunkDraft, Page } from "./types.js";
 
 /**
  * Structure-aware chunking.
@@ -85,29 +85,49 @@ export function chunkDocument(pages: Page[]): ChunkDraft[] {
         return;
       }
 
-      // Table. A table that opens a page with the same column count as the one that closed the
-      // previous page is treated as its continuation and inherits that header.
+      // Table. A table that opens a page (after at most a running header) with the same column
+      // count as the one that closed the previous page continues it and inherits its header. A
+      // first row only counts as a header if it looks like one: repeating a data row into every
+      // chunk would spread its figures where they do not belong.
       const rows = block.rows;
-      const continues = i === 0 && carryHeader !== null && carryHeader.length === rows[0]?.length;
-      const header = continues ? carryHeader! : rows[0]!;
-      const headerLine = header.join(" | ");
-      if (continues && len > 0 && !parts.some((p) => p.text === headerLine)) {
+      const first = rows[0]!;
+      const sameAsCarry = carryHeader !== null && first.join(" | ") === carryHeader.join(" | ");
+      const continues =
+        isRunningText(page.blocks.slice(0, i)) &&
+        carryHeader !== null &&
+        carryHeader.length === first.length &&
+        (sameAsCarry || !looksLikeHeader(first));
+      const header = continues ? carryHeader : looksLikeHeader(first) && rows.length > 1 ? first : null;
+      const headerLine = header?.join(" | ") ?? null;
+      if (continues && headerLine && len > 0 && !parts.some((p) => p.text === headerLine)) {
         add({ text: headerLine, page: page.number, type: "table" });
       }
       rows.forEach((row, r) => {
         const line = row.join(" | ");
         if (len > 0 && len + line.length + 1 > TARGET_CHARS) {
           flush(false);
-          if (line !== headerLine) add({ text: headerLine, page: page.number, type: "table" });
+          if (headerLine && line !== headerLine) add({ text: headerLine, page: page.number, type: "table" });
         }
         if (r === 0 && continues && line === headerLine && parts.some((p) => p.text === headerLine)) return;
         add({ text: line, page: page.number, type: "table" });
       });
-      carryHeader = i === page.blocks.length - 1 ? header : null;
+      carryHeader = isRunningText(page.blocks.slice(i + 1)) ? header : null;
     });
   }
   flush(false);
   return chunks;
+}
+
+/** Nothing but short lines such as a running header, footer or page number ("Page 3 of 40"). */
+function isRunningText(blocks: Block[]): boolean {
+  return blocks.every((b) => b.kind === "text" && b.text.length <= 80);
+}
+
+/** A cell made of a figure: amounts, percentages, counts, dates written in digits. */
+const NUMERIC_CELL = /^[\s$€£¥₹%()+\-–.,:/\d]*\d[\s$€£¥₹%()+\-–.,:/\d]*$/;
+
+function looksLikeHeader(row: string[]): boolean {
+  return row.every((c) => !NUMERIC_CELL.test(c.trim()));
 }
 
 const SENTENCE_END = /(?<=[.!?;])\s+(?=["'(\[]?[\p{Lu}\p{N}])/u;

@@ -26,6 +26,9 @@ export function createApp() {
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    // Every response is per-user. Never let a browser or proxy keep a copy (back button after
+    // sign-out, shared computers).
+    res.setHeader("Cache-Control", "no-store");
     next();
   });
   app.use((req, res, next) => {

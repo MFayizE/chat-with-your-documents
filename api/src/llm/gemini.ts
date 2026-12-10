@@ -1,11 +1,12 @@
 import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
 import { EMBEDDING_DIMENSIONS, config } from "../config.js";
 import { log } from "../log.js";
-import { normalize, type LlmProvider } from "./provider.js";
+import { normalize, ProviderUnavailableError, type LlmProvider } from "./provider.js";
 
 const EMBED_BATCH = 100;
 
 function isRetryable(err: unknown): boolean {
+  if (err instanceof ProviderUnavailableError) return true;
   const msg = String((err as Error)?.message ?? err);
   return /\b(429|500|502|503|504)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|fetch failed|ECONNRESET/i.test(msg);
 }
@@ -16,7 +17,8 @@ async function withRetry<T>(what: string, fn: () => Promise<T>, attempts = 6): P
     try {
       return await fn();
     } catch (err) {
-      if (i >= attempts || !isRetryable(err)) throw err;
+      if (!isRetryable(err)) throw err;
+      if (i >= attempts) throw new ProviderUnavailableError(`Gemini unavailable: ${String((err as Error)?.message).slice(0, 200)}`, { cause: err });
       log.warn("gemini retry", { what, attempt: i, error: String((err as Error)?.message).slice(0, 200) });
       await new Promise((r) => setTimeout(r, delay + Math.random() * 250));
       delay *= 2;
@@ -28,7 +30,7 @@ export class GeminiProvider implements LlmProvider {
   private ai: GoogleGenAI;
 
   constructor(apiKey: string) {
-    this.ai = new GoogleGenAI({ apiKey });
+    this.ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 90_000 } });
   }
 
   private async embed(texts: string[], taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY") {

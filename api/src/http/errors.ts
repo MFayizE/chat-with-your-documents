@@ -30,6 +30,17 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(413).json({ error: message });
     return;
   }
+  // Body-parser errors: report them, but never log their message, which can quote the body
+  // (and so a password).
+  const type = (err as { type?: string })?.type;
+  if (type === "entity.parse.failed") {
+    res.status(400).json({ error: "The request could not be read." });
+    return;
+  }
+  if (type === "entity.too.large") {
+    res.status(413).json({ error: "That request is too large." });
+    return;
+  }
   // Never echo internals (or document text) back to the client.
   log.error("unhandled error", { path: req.path, error: (err as Error)?.message, stack: (err as Error)?.stack });
   res.status(500).json({ error: "Something went wrong. Please try again." });

@@ -8,7 +8,7 @@ import { currentUser, requireUser } from "../auth/sessions.js";
 import { HttpError, notFound } from "../http/errors.js";
 import { MIME, detectKind } from "../ingest/extract.js";
 import { UnsupportedDocumentError } from "../ingest/types.js";
-import { pokeWorker } from "../ingest/worker.js";
+import { CLEAR_CONTENT, pokeWorker } from "../ingest/worker.js";
 
 const uuid = z.uuid();
 const docId = (raw: unknown) => {
@@ -32,22 +32,32 @@ type DocRow = {
   topics: string[] | null;
   suggested_questions: string[] | null;
   processed_at: Date | null;
+  has_instruction_text: boolean | null;
+  instruction_pages: number[] | null;
   pending_version: number | null;
   pending_status: string | null;
   pending_error: string | null;
   pending_filename: string | null;
+  pending_created_at: Date | null;
+  progress_stage: string | null;
+  progress_done: number | null;
+  progress_total: number | null;
+  retry_at: Date | null;
 };
 
 const LIST_SQL = `
   SELECT d.id, d.title, d.created_at, d.updated_at,
          cv.version_number, cv.filename, cv.mime_type, cv.size_bytes, cv.page_count, cv.pages_without_text,
          cv.summary, cv.topics, cv.suggested_questions, cv.processed_at,
+         cv.has_instruction_text, cv.instruction_pages,
          pv.version_number AS pending_version, pv.status AS pending_status,
-         pv.error AS pending_error, pv.filename AS pending_filename
+         pv.error AS pending_error, pv.filename AS pending_filename, pv.created_at AS pending_created_at,
+         pv.progress_stage, pv.progress_done, pv.progress_total, pv.retry_at
   FROM documents d
   LEFT JOIN document_versions cv ON cv.id = d.current_version_id
   LEFT JOIN LATERAL (
-    SELECT v.version_number, v.status, v.error, v.filename
+    SELECT v.version_number, v.status, v.error, v.filename, v.created_at,
+           v.progress_stage, v.progress_done, v.progress_total, v.retry_at
     FROM document_versions v
     WHERE v.document_id = d.id
       AND v.id IS DISTINCT FROM d.current_version_id
@@ -76,6 +86,8 @@ function toDto(r: DocRow) {
             topics: r.topics ?? [],
             suggestedQuestions: r.suggested_questions ?? [],
             processedAt: r.processed_at,
+            hasInstructionText: r.has_instruction_text ?? false,
+            instructionPages: r.instruction_pages ?? [],
           },
     pending:
       r.pending_version === null
@@ -85,6 +97,13 @@ function toDto(r: DocRow) {
             status: r.pending_status,
             error: r.pending_error,
             filename: r.pending_filename,
+            createdAt: r.pending_created_at,
+            progress: {
+              stage: r.progress_stage,
+              done: r.progress_done,
+              total: r.progress_total,
+              retryAt: r.retry_at,
+            },
           },
   };
 }
@@ -101,7 +120,11 @@ function cleanFilename(original: string): string {
   const utf8 = Buffer.from(original, "latin1").toString("utf8");
   if (!utf8.includes("�")) name = utf8;
   name = name.replace(/[\\/\u0000-\u001f]/g, "_").trim();
-  return name.slice(0, 200) || "document";
+  if (name.length > 200) {
+    const ext = name.match(/\.[A-Za-z0-9]{1,10}$/)?.[0] ?? "";
+    name = name.slice(0, 200 - ext.length) + ext;
+  }
+  return name || "document";
 }
 
 function readUpload(file: Express.Multer.File | undefined) {
@@ -194,7 +217,7 @@ export function documentsRouter() {
       }
       // Older uploads still waiting in the queue are pointless now.
       await c.query(
-        "UPDATE document_versions SET status = 'superseded', file_data = NULL WHERE document_id = $1 AND status = 'queued'",
+        `UPDATE document_versions SET status = 'superseded', ${CLEAR_CONTENT} WHERE document_id = $1 AND status = 'queued'`,
         [id],
       );
       await c.query(
@@ -207,6 +230,38 @@ export function documentsRouter() {
     });
     pokeWorker();
     res.status(202).json({ document: await getDoc(user.id, id) });
+  });
+
+  // Try a failed upload again (for example after the AI service was busy).
+  r.post("/:id/retry", async (req, res) => {
+    const user = currentUser(req);
+    const id = docId(req.params.id);
+    const upd = await pool.query(
+      `UPDATE document_versions v
+       SET status = 'queued', error = NULL, attempts = 0, retry_at = NULL, progress_stage = NULL
+       FROM documents d
+       WHERE d.id = $1 AND d.user_id = $2 AND v.document_id = d.id AND v.user_id = $2
+         AND v.status = 'failed' AND v.file_data IS NOT NULL
+         AND v.version_number = (SELECT max(version_number) FROM document_versions WHERE document_id = d.id)`,
+      [id, user.id],
+    );
+    if (!upd.rowCount) throw new HttpError(409, "There is no failed upload to retry.");
+    pokeWorker();
+    res.status(202).json({ document: await getDoc(user.id, id) });
+  });
+
+  // Give up on a failed new version and keep the current one. Its file bytes are deleted.
+  r.delete("/:id/pending", async (req, res) => {
+    const user = currentUser(req);
+    const id = docId(req.params.id);
+    const del = await pool.query(
+      `DELETE FROM document_versions v USING documents d
+       WHERE d.id = $1 AND d.user_id = $2 AND v.document_id = d.id AND v.user_id = $2
+         AND v.status = 'failed' AND d.current_version_id IS NOT NULL AND v.id <> d.current_version_id`,
+      [id, user.id],
+    );
+    if (!del.rowCount) throw new HttpError(409, "There is no failed new version to dismiss.");
+    res.json({ document: await getDoc(user.id, id) });
   });
 
   // The original file, for the owner only (used to open a cited PDF at the right page).

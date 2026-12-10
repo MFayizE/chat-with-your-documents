@@ -21,20 +21,43 @@ export function detectKind(filename: string, data: Buffer): FileKind {
   if (head.startsWith("%PDF")) return "pdf";
   if (ext === "docx" && head.startsWith("PK")) return "docx";
   if (["txt", "md", "markdown"].includes(ext)) {
-    const text = data.toString("utf8");
-    if (text.includes("�") || text.includes("\u0000")) {
-      throw new UnsupportedDocumentError("This text file is not valid UTF-8.");
-    }
+    decodeText(data);
     return "text";
   }
   throw new UnsupportedDocumentError("Unsupported file type. Upload a PDF, Word (.docx), text or Markdown file.");
+}
+
+/** Text files must be UTF-8 (a byte-order mark is fine). Other encodings are refused, not guessed. */
+export function decodeText(data: Buffer): string {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    throw new UnsupportedDocumentError("This text file is not UTF-8. Save it as UTF-8 and upload it again.");
+  }
+  if (text.includes("\u0000")) throw new UnsupportedDocumentError("This does not look like a text file.");
+  return text.replace(/^\ufeff/, "");
+}
+
+// Control characters (pdf.js sometimes emits NUL) break storage and matching; tabs and newlines stay.
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+function clean(result: Extracted): Extracted {
+  for (const page of result.pages) {
+    for (const b of page.blocks) {
+      if (b.kind === "table") b.rows = b.rows.map((r) => r.map((c) => c.replace(CONTROL, "")));
+      else b.text = b.text.replace(CONTROL, "");
+    }
+  }
+  return result;
 }
 
 export async function extract(kind: FileKind, data: Buffer, maxPages: number): Promise<Extracted> {
   let result: Extracted;
   if (kind === "pdf") result = await extractPdf(new Uint8Array(data), maxPages);
   else if (kind === "docx") result = await extractDocx(data);
-  else result = { pages: [{ number: null, blocks: textToBlocks(data.toString("utf8")) }], pageCount: null, pagesWithoutText: [] };
+  else result = { pages: [{ number: null, blocks: textToBlocks(decodeText(data)) }], pageCount: null, pagesWithoutText: [] };
+  result = clean(result);
 
   const hasText = result.pages.some((p) => p.blocks.length > 0);
   if (!hasText) throw new UnsupportedDocumentError("This document has no readable text.");
@@ -42,7 +65,9 @@ export async function extract(kind: FileKind, data: Buffer, maxPages: number): P
 }
 
 async function extractDocx(data: Buffer): Promise<Extracted> {
-  const { value: html } = await mammoth.convertToHtml({ buffer: data });
+  const { value: raw } = await mammoth.convertToHtml({ buffer: data });
+  // Paragraphs and line breaks inside table cells would otherwise run together ("Net 30Late fee").
+  const html = raw.replace(/<br\s*\/?>/gi, " ").replace(/<\/p>/gi, "</p> ");
   const root = parse(html);
   const blocks: Block[] = [];
   const text = (el: HTMLElement) => el.textContent.replace(/\s+/g, " ").trim();

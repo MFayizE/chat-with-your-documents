@@ -98,7 +98,7 @@ export function authRouter() {
       [user.id],
     );
     if (!rows[0] || !(await verifyPassword(password, rows[0].password_hash))) {
-      throw new HttpError(401, "Wrong password.");
+      throw new HttpError(403, "Wrong password. Your account was not deleted.");
     }
     await pool.query("DELETE FROM users WHERE id = $1", [user.id]);
     clearSessionCookie(res);

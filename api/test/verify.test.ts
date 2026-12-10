@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { numbersIn, quoteInSource, verifyAnswer } from "../src/rag/verify.js";
+import { numbersIn, quoteInSource, quoteSpan, verifyAnswer } from "../src/rag/verify.js";
 
 const policy = `## 3. Carry-over
 Unused annual leave of up to 5 days may be carried over into the next calendar year. Carried-over leave must be used by 31 March, after which it lapses.`;
@@ -32,9 +32,18 @@ describe("quoteInSource", () => {
     expect(quoteInSource("5 days", policy)).toBe(false);
   });
 
-  it("accepts ellipsis-joined segments only in order", () => {
-    expect(quoteInSource("Unused annual leave ... next calendar year", policy)).toBe(true);
-    expect(quoteInSource("next calendar year ... Unused annual leave", policy)).toBe(false);
+  it("rejects a quote with a gap, which could hide a word such as 'not'", () => {
+    expect(quoteInSource("Unused annual leave ... next calendar year", policy)).toBe(false);
+    expect(quoteInSource("The supplier shall … refund the fee", "The supplier shall not, under any circumstances, refund the fee.")).toBe(false);
+  });
+
+  it("allows a leading or trailing ellipsis", () => {
+    expect(quoteInSource("...may be carried over into the next calendar year...", policy)).toBe(true);
+  });
+
+  it("finds the exact span of the quote in the source", () => {
+    const span = quoteSpan(policy, "carried-over leave must be used by 31 march");
+    expect(span && policy.slice(...span)).toBe("Carried-over leave must be used by 31 March");
   });
 
   it("does not match across word boundaries", () => {
@@ -106,6 +115,29 @@ describe("verifyAnswer", () => {
     const src = ["If monthly uptime falls below 99.5%, the customer receives a service credit of 10% of that month's fee."];
     expect(verifyAnswer(raw, src).removed).toEqual(["unsupported_number"]);
     expect(verifyAnswer(raw, src, "What credit do I get at 99.2% uptime?").statements).toHaveLength(1);
+  });
+
+  it("does not let a number from the question stand in for the quoted figure", () => {
+    const src = ["Full-time employees receive 20 days of annual leave each calendar year."];
+    const raw = (text: string) => ({
+      answer_found: true,
+      statements: [{ text, citations: [{ source: 1, quote: "Full-time employees receive 20 days of annual leave" }] }],
+    });
+    const question = "Is annual leave 18 days?";
+    expect(verifyAnswer(raw("Annual leave is 18 days."), src, question).removed).toEqual(["unsupported_number"]);
+    expect(verifyAnswer(raw("No, annual leave is 20 days, not 18."), src, question).statements).toHaveLength(1);
+  });
+
+  it("drops a figure taken from a neighboring table row", () => {
+    const src = ["Plan | Region | Price\nTeam | Germany | 53.90\nBusiness | Germany | 108.90"];
+    const v = verifyAnswer(
+      {
+        answer_found: true,
+        statements: [{ text: "The Team plan in Germany costs 108.90.", citations: [{ source: 1, quote: "Team | Germany | 53.90" }] }],
+      },
+      src,
+    );
+    expect(v.removed).toEqual(["unsupported_number"]);
   });
 
   it("accepts spelled-out numbers in the source", () => {

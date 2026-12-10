@@ -16,6 +16,14 @@ export interface LlmProvider {
   }): Promise<unknown>;
 }
 
+/** The model provider is rate-limited, overloaded or unreachable: worth trying again later. */
+export class ProviderUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ProviderUnavailableError";
+  }
+}
+
 let current: LlmProvider | null = null;
 
 export function setProvider(p: LlmProvider) {

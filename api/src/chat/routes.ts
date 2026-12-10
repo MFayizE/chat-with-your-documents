@@ -6,6 +6,7 @@ import { pool, tx } from "../db/pool.js";
 import { currentUser, requireUser } from "../auth/sessions.js";
 import { HttpError, notFound } from "../http/errors.js";
 import { log } from "../log.js";
+import { ProviderUnavailableError } from "../llm/provider.js";
 import { answerQuestion, type AnswerResult, type HistoryTurn } from "../rag/answer.js";
 
 const askBody = z.object({
@@ -159,8 +160,7 @@ export function chatRouter() {
     const body = askBody.parse(req.body);
 
     const used = await pool.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM messages
-       WHERE user_id = $1 AND role = 'user' AND created_at > now() - interval '1 day'`,
+      "SELECT count(*)::int AS n FROM question_log WHERE user_id = $1 AND created_at > now() - interval '1 day'",
       [user.id],
     );
     if ((used.rows[0]?.n ?? 0) >= config.MAX_QUESTIONS_PER_DAY) {
@@ -191,6 +191,9 @@ export function chatRouter() {
       result = await answerQuestion(pool, user.id, body.question, history, body.documentIds ?? null);
     } catch (err) {
       log.error("answer failed", { userId: user.id, error: (err as Error).message });
+      if (err instanceof ProviderUnavailableError) {
+        throw new HttpError(503, "The AI service is busy right now. Please try again in a minute.");
+      }
       throw new HttpError(502, "The AI service did not respond. Please try again.");
     }
     log.info("answered", {
@@ -203,7 +206,27 @@ export function chatRouter() {
     });
 
     const { conversationId, ids } = await tx(async (c) => {
+      // The model takes a few seconds. A cited document may have been deleted, or replaced by a
+      // new version, in the meantime. Lock the cited documents; if one is gone, store nothing
+      // taken from it (the answer is kept only as "removed").
+      const citedDocs = [...new Set(result.citations.map((x) => x.source.documentId))];
+      let citedDocDeleted = false;
+      if (citedDocs.length) {
+        const live = await c.query(
+          "SELECT id FROM documents WHERE id = ANY($1::uuid[]) AND user_id = $2 FOR SHARE",
+          [citedDocs, user.id],
+        );
+        citedDocDeleted = live.rowCount !== citedDocs.length;
+      }
+
       let conversationId = body.conversationId;
+      if (conversationId) {
+        const conv = await c.query("SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE", [
+          conversationId,
+          user.id,
+        ]);
+        if (!conv.rows[0]) throw notFound("This conversation was deleted.");
+      }
       if (!conversationId) {
         const conv = await c.query<{ id: string }>(
           "INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id",
@@ -213,6 +236,7 @@ export function chatRouter() {
       } else {
         await c.query("UPDATE conversations SET updated_at = now() WHERE id = $1", [conversationId]);
       }
+      await c.query("INSERT INTO question_log (user_id) VALUES ($1)", [user.id]);
       const q = await c.query<{ id: string }>(
         "INSERT INTO messages (conversation_id, user_id, role, content) VALUES ($1, $2, 'user', $3) RETURNING id",
         [conversationId, user.id, body.question],
@@ -220,7 +244,9 @@ export function chatRouter() {
       const a = await c.query<{ id: string }>(
         `INSERT INTO messages (conversation_id, user_id, role, content, outcome, answer, created_at)
          VALUES ($1, $2, 'assistant', $3, $4, $5, now() + interval '1 millisecond') RETURNING id`,
-        [
+        citedDocDeleted
+          ? [conversationId, user.id, "", "redacted", null]
+          : [
           conversationId,
           user.id,
           plainText(result),
@@ -230,16 +256,16 @@ export function chatRouter() {
             missing: result.missing,
             withheld: result.withheld,
             removedCount: result.removed.length,
-            standaloneQuestion: result.standaloneQuestion,
           },
         ],
       );
       const answerId = a.rows[0]!.id;
-      for (const cite of result.citations) {
+      for (const cite of citedDocDeleted ? [] : result.citations) {
+        // A version swap mid-answer deletes the old chunks; keep the citation, without its chunk.
         await c.query(
           `INSERT INTO citations (message_id, user_id, document_id, version_id, chunk_id, kind, marker, quote,
                                   document_title, version_number, page_start, page_end)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+           VALUES ($1, $2, $3, $4, (SELECT id FROM chunks WHERE id = $5), $6, $7, $8, $9, $10, $11, $12)`,
           [
             answerId,
             user.id,
