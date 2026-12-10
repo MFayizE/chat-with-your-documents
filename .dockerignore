@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+**/.next
+**/dist
+.git
+.env
+.env.*
+!.env.example
+api/eval/results
+PLAN.md

@@ -31,8 +31,10 @@ export function createApp() {
   app.use((req, res, next) => {
     const t = Date.now();
     res.on("finish", () => {
-      if (req.path !== "/api/health") {
-        log.info("http", { method: req.method, path: req.route?.path ?? req.path, status: res.statusCode, ms: Date.now() - t });
+      // Route shape only: ids are masked and the query string dropped, so logs never carry user data.
+      const path = (req.originalUrl.split("?")[0] ?? "").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ":id");
+      if (path !== "/api/health") {
+        log.info("http", { method: req.method, path, status: res.statusCode, ms: Date.now() - t });
       }
     });
     next();
