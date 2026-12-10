@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Highlight for the cited words inside a source passage. */
+mark.quote {
+  @apply rounded-sm bg-amber-200/80 px-0.5 text-inherit dark:bg-amber-400/30;
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+}
