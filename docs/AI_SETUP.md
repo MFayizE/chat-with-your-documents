@@ -36,6 +36,8 @@ The fix was to treat the model as a measured choice: time the candidate models o
 **Other mistakes caught along the way:**
 
 - **Verification was too strict.** The number check rejected correct answers that repeated a number from the user's own question ("is uptime above 99.2%?"). Caught while writing eval cases; numbers in the question are now allowed, with a test.
+- **Assumed the web proxy passes uploads through whole.** The app allows 25 MB files, but Next.js cuts proxied request bodies at 10 MB by default. Unit tests call the API directly, so they never saw it. Uploading a 12 MB file through the web server returned a bare 500. Fixed with `proxyClientMaxBodySize`, plus an early 413 from the declared length.
+- **Trusted a header the proxy does not set.** The agent set Express `trust proxy` to 1 on the assumption that the Next.js proxy appends the client IP to `X-Forwarded-For`. Reading the proxy's source showed it passes the browser's own header through, so a client could pick its IP and get around the login limit, which was keyed on IP and email. The limit is now keyed on email alone and the API trusts no forwarded IP by default.
 - **Outdated library API.** The agent wrote PDF code against an older pdf.js API (`isEvalSupported`, `PDFDocumentProxy.destroy`). The TypeScript compiler caught it.
 - **"Latest" dependency.** Installing `typescript@latest` pulled in a major version that crashed ESLint. Pinned to 5.9.
 - **Wrong test expectation.** A delete test expected 3 redacted answers; the code redacted 5, because "not found" replies that show closest passages also quote the document. The code was right and the expectation was fixed. A test loop that could pass with zero items was tightened.

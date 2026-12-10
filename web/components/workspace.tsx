@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, Files, Loader2, LogOut, Menu as MenuIcon, MessageSquarePlus, Trash2, UserRound, X } from "lucide-react";
-import { api, ApiError, type Citation, type Conversation, type Doc, type Message, type User } from "@/lib/api";
+import { ArrowUp, Check, ChevronDown, FileSearch, Files, Loader2, LogOut, Menu as MenuIcon, MessageSquarePlus, Quote, Trash2, Upload, UserRound, X } from "lucide-react";
+import { api, ApiError, plural, type Citation, type Conversation, type Doc, type Message, type User } from "@/lib/api";
 import { AssistantMessage } from "./answer";
 import { DocumentsPanel } from "./documents-panel";
 import { Logo } from "./logo";
@@ -23,16 +23,24 @@ export function Workspace() {
   const [scope, setScope] = useState<string[]>([]);
   const [source, setSource] = useState<Citation | null>(null);
   const [navOpen, setNavOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  const toastId = useRef(0);
+  // Several notices can arrive at once (for example one per rejected file); show them all.
+  const setToast = useCallback((text: string) => {
+    const id = ++toastId.current;
+    setToasts((t) => [...t.slice(-3), { id, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 7000);
+  }, []);
   const { choose, element: dialog } = useChoice();
   const bottom = useRef<HTMLDivElement>(null);
+  const jump = useRef(false);
 
   const handleAuthError = useCallback(
     (err: unknown) => {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else setToast(err instanceof ApiError ? err.message : "Something went wrong.");
     },
-    [router],
+    [router, setToast],
   );
 
   const refreshDocs = useCallback(() => api.documents().then((r) => setDocs(r.documents)).catch(handleAuthError), [handleAuthError]);
@@ -61,14 +69,16 @@ export function Workspace() {
   }, [indexing, refreshDocs]);
 
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 6000);
-    return () => clearTimeout(t);
-  }, [toast]);
+    bottom.current?.scrollIntoView({ behavior: jump.current ? "instant" : "smooth", block: "end" });
+    jump.current = false;
+  }, [messages, pending]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, pending]);
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setNavOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
 
   const readyDocs = useMemo(() => (docs ?? []).filter((d) => d.current), [docs]);
 
@@ -79,8 +89,14 @@ export function Workspace() {
     setActiveId(id);
     try {
       const r = await api.conversation(id);
+      jump.current = true;
       setMessages(r.messages);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setActiveId(null);
+        setMessages([]);
+        void refreshConversations();
+      }
       handleAuthError(err);
     }
   }
@@ -105,6 +121,11 @@ export function Workspace() {
       void refreshConversations();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return handleAuthError(err);
+      if (err instanceof ApiError && err.status === 404 && activeId) {
+        setActiveId(null);
+        setMessages([]);
+        void refreshConversations();
+      }
       setPending({ question: q, error: err instanceof ApiError ? err.message : "Something went wrong.", documentIds });
     }
   }
@@ -234,8 +255,22 @@ export function Workspace() {
     </div>
   );
 
+  const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? null;
+  const firstIndexing = (docs ?? []).filter((d) => !d.current && d.pending && d.pending.status !== "failed");
+  const newVersions = (docs ?? []).filter((d) => d.current && d.pending && d.pending.status !== "failed");
+  const notice = [
+    firstIndexing.length > 0 &&
+      `${plural(firstIndexing.length, "document")} still indexing ${firstIndexing.length === 1 ? "is" : "are"} not searched yet.`,
+    newVersions.length > 0 &&
+      `${newVersions.length === 1 ? `A new version of ${newVersions[0]!.title} is` : `New versions of ${newVersions.length} documents are`} indexing; answers use the current version until ${newVersions.length === 1 ? "it is" : "they are"} ready.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   const suggestions = readyDocs.flatMap((d) => d.current!.suggestedQuestions.slice(0, 2).map((q) => ({ q, id: d.id }))).slice(0, 6);
-  const scopeIds = scope.length ? scope : null;
+  // A scoped document may have been deleted (here or in another tab); never send its id.
+  const validScope = scope.filter((id) => readyDocs.some((d) => d.id === id));
+  const scopeIds = validScope.length ? validScope : null;
 
   return (
     <div className="flex h-full">
@@ -249,11 +284,23 @@ export function Workspace() {
       {navOpen && <button className="fixed inset-0 z-30 bg-black/40 md:hidden" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-b border-stone-200 px-3 py-2 md:hidden dark:border-stone-800">
-          <button onClick={() => setNavOpen(true)} className="rounded p-1" aria-label="Open documents and conversations">
+        <header
+          className={`flex h-12 shrink-0 items-center gap-2 border-b border-stone-200 px-3 dark:border-stone-800 ${activeId || messages.length || pending ? "" : "md:hidden"}`}
+        >
+          <button onClick={() => setNavOpen(true)} className="rounded p-1 md:hidden" aria-label="Open documents and conversations">
             <MenuIcon className="size-5" aria-hidden />
           </button>
-          <Logo small />
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={activeTitle ?? undefined}>
+            {activeTitle ?? (messages.length || pending ? "New conversation" : <span className="md:hidden"><Logo small /></span>)}
+          </h2>
+          {(activeId || messages.length > 0) && (
+            <button
+              onClick={newChat}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-900"
+            >
+              <MessageSquarePlus className="size-3.5" aria-hidden /> New chat
+            </button>
+          )}
         </header>
 
         <div className="scrollbar-thin flex-1 overflow-y-auto">
@@ -270,7 +317,7 @@ export function Workspace() {
                 onOpenNav={() => setNavOpen(true)}
               />
             )}
-            <div className="space-y-6">
+            <div className="space-y-6" aria-live="polite" aria-busy={!!pending && !pending.error}>
               {messages.map((m) =>
                 m.role === "user" ? (
                   <UserBubble key={m.id} text={m.content} />
@@ -302,6 +349,7 @@ export function Workspace() {
         </div>
 
         <Composer
+          notice={notice}
           disabled={!readyDocs.length || (!!pending && !pending.error)}
           placeholder={readyDocs.length ? "Ask a question about your documents" : "Upload a document to start asking"}
           docs={readyDocs}
@@ -317,9 +365,16 @@ export function Workspace() {
         </div>
       )}
 
-      {toast && (
-        <div role="status" className="fixed bottom-24 left-1/2 z-50 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg dark:bg-stone-100 dark:text-stone-900">
-          {toast}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-24 left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2" role="status">
+          {toasts.map((t) => (
+            <div key={t.id} className="flex items-start gap-3 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg dark:bg-stone-100 dark:text-stone-900">
+              <span className="flex-1">{t.text}</span>
+              <button onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="opacity-70 hover:opacity-100">
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -354,8 +409,25 @@ function EmptyState({
         Answers come only from your documents. Each one shows the exact words it is based on, and if the answer is not
         there, you will be told so instead of getting a guess.
       </p>
+      {!hasDocs && !indexing && (
+        <ol className="mx-auto mt-8 grid max-w-2xl gap-3 text-left text-sm sm:grid-cols-3">
+          {[
+            { icon: Upload, title: "Upload", body: "PDF, Word, text or Markdown, up to 25 MB. Long files with tables are fine." },
+            { icon: FileSearch, title: "Ask", body: "Plain questions, across all documents or just one. Follow-ups work too." },
+            { icon: Quote, title: "Check", body: "Every answer quotes the exact words and page. Click a quote to see it in context." },
+          ].map(({ icon: Icon, title, body }, i) => (
+            <li key={title} className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900">
+              <p className="flex items-center gap-2 font-medium">
+                <Icon className="size-4 text-amber-600" aria-hidden />
+                {i + 1}. {title}
+              </p>
+              <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">{body}</p>
+            </li>
+          ))}
+        </ol>
+      )}
       {!hasDocs && (
-        <p className="mt-4 text-sm text-stone-500">
+        <p className="mt-6 text-sm text-stone-500">
           {indexing ? "Your document is being indexed. This usually takes a few seconds." : "Use Upload in the sidebar. PDF, Word, text and Markdown files work."}
           <button onClick={onOpenNav} className="ml-1 underline md:hidden">
             Open sidebar
@@ -380,6 +452,7 @@ function EmptyState({
 }
 
 function Composer({
+  notice,
   disabled,
   placeholder,
   docs,
@@ -387,6 +460,7 @@ function Composer({
   setScope,
   onSend,
 }: {
+  notice: string;
   disabled: boolean;
   placeholder: string;
   docs: Doc[];
@@ -406,6 +480,12 @@ function Composer({
   return (
     <div className="border-t border-stone-200 bg-stone-50/80 px-4 pb-4 pt-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/80">
       <div className="mx-auto max-w-3xl">
+        {notice && (
+          <p className="mb-2 flex items-center gap-1.5 text-xs text-sky-700 dark:text-sky-400" role="status">
+            <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden />
+            {notice}
+          </p>
+        )}
         <div className="mb-2 flex items-center gap-2 text-xs text-stone-500">
           <span>Searching:</span>
           <Menu

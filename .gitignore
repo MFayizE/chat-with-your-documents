@@ -21,3 +21,6 @@ Thumbs.db
 
 # local tooling
 .claude/
+.next-e2e
+test-results/
+playwright-report/

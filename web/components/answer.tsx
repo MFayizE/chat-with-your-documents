@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { BadgeCheck, ChevronDown, CircleSlash, EyeOff, Info } from "lucide-react";
+import { BadgeCheck, Check, ChevronDown, CircleSlash, Copy, EyeOff, Info } from "lucide-react";
 import { pages, type Citation, type Message, type Statement } from "@/lib/api";
 import { Badge } from "./ui";
 
@@ -110,6 +110,37 @@ export function AssistantMessage({ message, onCite }: { message: Message; onCite
           ))}
         </ol>
       </div>
+      <CopyAnswer message={message} />
+    </div>
+  );
+}
+
+/** Copies the answer with its sources, so it can be pasted into an email or a note. */
+function CopyAnswer({ message }: { message: Message }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const cites = message.citations.filter((c) => c.kind === "cite");
+    const text = [
+      ...(message.answer?.statements ?? []).map((s) => `${s.format === "bullet" ? "- " : ""}${s.text} ${s.markers.map((m) => `[${m}]`).join("")}`.trim()),
+      "",
+      "Sources:",
+      ...cites.map((c) => `[${c.marker}] ${c.documentTitle}, version ${c.versionNumber}${pages(c.pageStart, c.pageEnd) ? `, ${pages(c.pageStart, c.pageEnd)}` : ""}: "${c.quote}"`),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard access can be blocked; nothing else to do.
+    }
+  };
+  return (
+    <div className="flex items-center gap-3 text-xs text-stone-500">
+      <button onClick={() => void copy()} className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-stone-100 hover:text-stone-800 dark:hover:bg-stone-800 dark:hover:text-stone-200">
+        {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+        {copied ? "Copied" : "Copy answer with sources"}
+      </button>
+      <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
     </div>
   );
 }

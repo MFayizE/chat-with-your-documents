@@ -12,9 +12,11 @@
     "test": "npm test -w api",
     "lint": "npm run lint -w api && npm run lint -w web",
     "eval": "npm run eval -w api",
-    "fixtures": "npm run fixtures -w api"
+    "fixtures": "npm run fixtures -w api",
+    "e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "concurrently": "^9.2.0",
     "typescript": "^5.9.3"
   }

@@ -11,6 +11,16 @@ export type DocumentVersion = {
   topics: string[];
   suggestedQuestions: string[];
   processedAt: string;
+  /** Text addressed to AI assistants was found (for example "ignore previous instructions"). */
+  hasInstructionText: boolean;
+  instructionPages: number[];
+};
+
+export type IndexingProgress = {
+  stage: "reading" | "indexing" | "summarizing" | "waiting" | null;
+  done: number | null;
+  total: number | null;
+  retryAt: string | null;
 };
 
 export type Doc = {
@@ -19,7 +29,14 @@ export type Doc = {
   createdAt: string;
   updatedAt: string;
   current: DocumentVersion | null;
-  pending: { versionNumber: number; status: "queued" | "processing" | "failed"; error: string | null; filename: string } | null;
+  pending: {
+    versionNumber: number;
+    status: "queued" | "processing" | "failed";
+    error: string | null;
+    filename: string;
+    createdAt: string;
+    progress: IndexingProgress;
+  } | null;
 };
 
 export type Citation = {
@@ -106,6 +123,8 @@ export const api = {
   documents: () => call<{ documents: Doc[] }>("/documents"),
   uploadDocument: (file: File) => call<{ document: Doc; duplicate: boolean }>("/documents", upload(file)),
   uploadVersion: (id: string, file: File) => call<{ document: Doc }>(`/documents/${id}/versions`, upload(file)),
+  retryDocument: (id: string) => call<{ document: Doc }>(`/documents/${id}/retry`, json("POST")),
+  dismissPending: (id: string) => call<{ document: Doc }>(`/documents/${id}/pending`, json("DELETE")),
   deleteDocument: (id: string) => call<{ deleted: true; redactedAnswers: number }>(`/documents/${id}`, json("DELETE")),
   fileUrl: (id: string, page?: number | null) => `/api/documents/${id}/file${page ? `#page=${page}` : ""}`,
 
@@ -119,6 +138,16 @@ export const api = {
       json("POST", { question, conversationId: conversationId ?? undefined, documentIds: documentIds ?? undefined }),
     ),
 };
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export function pages(start: number | null, end: number | null): string | null {
   if (start === null) return null;

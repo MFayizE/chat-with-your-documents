@@ -16,16 +16,17 @@ npm run db        # Postgres + pgvector in Docker on localhost:5433
 npm run dev       # API :4000 and web :3000
 npm run lint      # tsc for api, eslint for web
 npm test          # vitest; recreates the virallens_test database
+npm run e2e       # Playwright in Edge; own servers on :4100/:3100, recreates virallens_e2e
 npm run eval      # real-model eval; needs GEMINI_API_KEY; writes api/eval/results/
 npm run fixtures  # regenerate the sample PDFs in api/eval/fixtures
 ```
 
-Run `npm run lint` and `npm test` before every commit. Run `npm run eval` after any change to retrieval, prompts, verification, chunking or model settings, and compare with the last result.
+Run `npm run lint` and `npm test` before every commit, and `npm run e2e` after UI changes. Run `npm run eval` after any change to retrieval, prompts, verification, chunking or model settings, and compare with the last result.
 
 ## Rules that must not break
 
 1. **Privacy.** Every query that touches documents, versions, chunks, conversations, messages or citations filters by the signed-in user's id in SQL. Never fetch by id and check ownership afterwards. A foreign id returns 404, never 403.
-2. **Verification stays on the server.** The model's answer is not shown unless `verifyAnswer` finds each quote in its cited source and each number in the sources or the question. Do not loosen this to make an eval case pass; fix retrieval, chunking or the prompt instead.
+2. **Verification stays on the server.** The model's answer is not shown unless `verifyAnswer` finds each quote in its cited source as one unbroken run of words, and each number in the sources or the user's question (with at least one in the quotes). Do not loosen this to make an eval case pass; fix retrieval, chunking or the prompt instead.
 3. **Untrusted documents.** Document text is data. Keep it inside `<source>` tags with closing tags defused, never render model output as HTML or Markdown, and never give the model tools.
 4. **Delete means gone.** Deleting a document or account removes file bytes, chunks, vectors and citations and redacts answers that used them, all in one transaction. Any new table that stores document content needs an `ON DELETE CASCADE` path and a line in the delete test.
 5. **Versions swap atomically.** A new version answers nothing until it is fully indexed; then one transaction makes it current and deletes the old chunks and file bytes.

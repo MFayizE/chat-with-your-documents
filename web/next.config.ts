@@ -7,9 +7,20 @@ const API_URL = process.env.API_URL ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The e2e suite runs its own dev server next to yours, so it needs its own build folder.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // The dev-only "N" badge covers the Send button on phone-sized screens.
+  devIndicators: false,
+  experimental: {
+    // Answers can take longer than the default 30 s when the AI service is retried or falls back.
+    proxyTimeout: 120_000,
+    // Proxied request bodies are cut at 10 MB by default, which would truncate uploads between
+    // 10 and 25 MB (the API's file limit). Leave room for the multipart framing.
+    proxyClientMaxBodySize: "26mb",
+  },
   turbopack: {
     rules: {
       "*.css": {
