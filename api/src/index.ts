@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { TOO_LARGE, declaredTooLarge } from "./documents/routes.js";
 import { config } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { pool } from "./db/pool.js";
@@ -22,8 +23,21 @@ const applied = await migrate();
 if (applied.length) log.info("migrations applied", { applied });
 
 await startWorker();
-const server = createApp().listen(config.PORT, () => {
+const app = createApp();
+const server = app.listen(config.PORT, () => {
   log.info("api listening", { port: config.PORT, answerModel: config.ANSWER_MODEL, embeddingModel: config.EMBEDDING_MODEL });
+});
+
+// Clients that send "Expect: 100-continue" (curl, many SDKs) wait for a go-ahead before sending the
+// body. Refuse an oversized upload at that point, so its bytes are never sent.
+server.on("checkContinue", (req, res) => {
+  if (declaredTooLarge(req)) {
+    res.writeHead(413, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", Connection: "close" });
+    res.end(JSON.stringify({ error: TOO_LARGE }));
+    return;
+  }
+  res.writeContinue();
+  app(req, res);
 });
 
 const shutdown = () => {

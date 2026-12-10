@@ -41,6 +41,11 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(413).json({ error: "That request is too large." });
     return;
   }
+  // The client went away mid-upload: nothing to report, and nobody to report it to.
+  if ((err as Error)?.message === "Request aborted" || (err as { code?: string })?.code === "ECONNRESET") {
+    if (!res.headersSent) res.status(400).json({ error: "The upload was interrupted." });
+    return;
+  }
   // Never echo internals (or document text) back to the client.
   log.error("unhandled error", { path: req.path, error: (err as Error)?.message, stack: (err as Error)?.stack });
   res.status(500).json({ error: "Something went wrong. Please try again." });

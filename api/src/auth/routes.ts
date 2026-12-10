@@ -30,14 +30,15 @@ export function authRouter() {
   const test = process.env.NODE_ENV === "test";
   const message = { error: "Too many attempts. Please wait a few minutes." };
   const ip = (req: Request) => ipKeyGenerator(req.ip ?? "unknown");
-  // Password guessing is limited per account. Keying on the email as well as the IP means users
-  // never lock each other out when a hosting proxy makes many of them share one IP.
+  // Password guessing is limited per account, keyed on the email alone: a client IP can be faked
+  // through X-Forwarded-For, an email cannot be rotated without changing the account attacked.
+  // The cost is that someone who knows an email can lock that account out for 15 minutes.
   const perAccount = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: test ? 1000 : 10,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    keyGenerator: (req) => `${ip(req)}|${String(req.body?.email ?? "").trim().toLowerCase()}`,
+    keyGenerator: (req) => `acct|${String(req.body?.email ?? "").trim().toLowerCase()}`,
     message,
   });
   // A looser cap per IP slows mass sign-ups and credential stuffing across many emails.

@@ -1,6 +1,8 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { IncomingMessage } from "node:http";
 import { createApp } from "../src/app.js";
+import { declaredTooLarge } from "../src/documents/routes.js";
 import { pool } from "../src/db/pool.js";
 import { chunkDocument } from "../src/ingest/chunker.js";
 import { decodeText } from "../src/ingest/extract.js";
@@ -155,6 +157,22 @@ describe("a busy AI service", () => {
     expect(d.current.versionNumber).toBe(1);
     await carol.delete(`/api/documents/${id}/pending`).expect(200);
     expect(await count("document_versions WHERE document_id = $1", [id])).toBe(1);
+  });
+});
+
+describe("oversized uploads", () => {
+  // The early refusal is checked end to end with curl through the web proxy; a test client that is
+  // still sending the body sees the early response as a reset connection, so only the rule is here.
+  it("are recognized from the declared length, with room for multipart framing", () => {
+    const req = (bytes: number) => ({ headers: { "content-length": String(bytes) } }) as unknown as IncomingMessage;
+    expect(declaredTooLarge(req(25 * 1024 * 1024))).toBe(false);
+    expect(declaredTooLarge(req(26 * 1024 * 1024))).toBe(true);
+    expect(declaredTooLarge({ headers: {} } as unknown as IncomingMessage)).toBe(false);
+  });
+
+  it("over the file limit get a clear message", async () => {
+    const res = await carol.post("/api/documents").attach("file", Buffer.alloc(25 * 1024 * 1024 + 1, 0x61), "huge.txt").expect(413);
+    expect(res.body.error).toMatch(/too large/);
   });
 });
 

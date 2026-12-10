@@ -21,6 +21,11 @@ const schema = z.object({
   MAX_DOCUMENTS_PER_USER: z.coerce.number().default(50),
   MAX_QUESTIONS_PER_DAY: z.coerce.number().default(200),
   MAX_QUESTIONS_PER_MINUTE: z.coerce.number().default(15),
+  // Proxy hops in front of the API whose X-Forwarded-For entries are trusted for the client IP
+  // (per-IP rate limits). 0 trusts none. The Next.js proxy passes the browser's own header through
+  // unchanged, so a number that is too high lets a client pick its IP. Set it only when every hop
+  // counted appends the address it saw.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 });
 
 export type Config = z.infer<typeof schema>;

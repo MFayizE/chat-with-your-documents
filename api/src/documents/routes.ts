@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { Router } from "express";
+import type { IncomingMessage } from "node:http";
+import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { config } from "../config.js";
@@ -146,12 +147,29 @@ function readUpload(file: Express.Multer.File | undefined) {
   };
 }
 
+export const TOO_LARGE = `That file is too large. The limit is ${config.MAX_FILE_MB} MB.`;
+
+/** True when a request says its body is bigger than any allowed upload (plus multipart framing). */
+export function declaredTooLarge(req: IncomingMessage): boolean {
+  return Number(req.headers["content-length"] ?? 0) > config.MAX_FILE_MB * 1024 * 1024 + 64 * 1024;
+}
+
 export function documentsRouter() {
   const r = Router();
-  const upload = multer({
+  const multipart = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: config.MAX_FILE_MB * 1024 * 1024, files: 1 },
-  });
+  }).single("file");
+  // Refuse an oversized upload from its declared length without buffering it: the rest of the body
+  // is read and thrown away, so the client always gets to read the 413.
+  const upload: RequestHandler = (req, res, next) => {
+    if (declaredTooLarge(req)) {
+      req.resume();
+      next(new HttpError(413, TOO_LARGE));
+      return;
+    }
+    multipart(req, res, next);
+  };
   r.use(requireUser);
 
   r.get("/", async (req, res) => {
@@ -159,7 +177,7 @@ export function documentsRouter() {
     res.json({ documents: rows.map(toDto) });
   });
 
-  r.post("/", upload.single("file"), async (req, res) => {
+  r.post("/", upload, async (req, res) => {
     const user = currentUser(req);
     const f = readUpload(req.file);
 
@@ -199,7 +217,7 @@ export function documentsRouter() {
 
   // Upload a newer version of an existing document. The current version keeps answering until
   // the new one is fully indexed; then the swap happens in one transaction (see worker.ts).
-  r.post("/:id/versions", upload.single("file"), async (req, res) => {
+  r.post("/:id/versions", upload, async (req, res) => {
     const user = currentUser(req);
     const id = docId(req.params.id);
     const f = readUpload(req.file);
