@@ -1,5 +1,5 @@
-import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { Router, type Request } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { HttpError } from "../http/errors.js";
@@ -27,15 +27,30 @@ const DUMMY_HASH = await hashPassword("timing-equalizer-not-a-real-password");
 
 export function authRouter() {
   const r = Router();
-  const limiter = rateLimit({
+  const test = process.env.NODE_ENV === "test";
+  const message = { error: "Too many attempts. Please wait a few minutes." };
+  const ip = (req: Request) => ipKeyGenerator(req.ip ?? "unknown");
+  // Password guessing is limited per account. Keying on the email as well as the IP means users
+  // never lock each other out when a hosting proxy makes many of them share one IP.
+  const perAccount = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: process.env.NODE_ENV === "test" ? 1000 : 30,
+    limit: test ? 1000 : 10,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    message: { error: "Too many attempts. Please wait a few minutes." },
+    keyGenerator: (req) => `${ip(req)}|${String(req.body?.email ?? "").trim().toLowerCase()}`,
+    message,
+  });
+  // A looser cap per IP slows mass sign-ups and credential stuffing across many emails.
+  const perIp = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: test ? 1000 : 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: ip,
+    message,
   });
 
-  r.post("/signup", limiter, async (req, res) => {
+  r.post("/signup", perIp, perAccount, async (req, res) => {
     const { email, password } = credentials.parse(req.body);
     const passwordHash = await hashPassword(password);
     const { rows } = await pool.query<{ id: string }>(
@@ -50,7 +65,7 @@ export function authRouter() {
     res.status(201).json({ user: { id, email } });
   });
 
-  r.post("/login", limiter, async (req, res) => {
+  r.post("/login", perIp, perAccount, async (req, res) => {
     const { email, password } = credentials.parse(req.body);
     const { rows } = await pool.query<{ id: string; password_hash: string }>(
       "SELECT id, password_hash FROM users WHERE lower(email) = $1",
