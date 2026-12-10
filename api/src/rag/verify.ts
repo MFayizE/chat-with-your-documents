@@ -43,6 +43,16 @@ export function quoteInSource(quote: string, source: string): boolean {
   return true;
 }
 
+/** Character offset of the quote in the source (same tolerance as quoteInSource), or null. */
+export function quoteOffset(source: string, quote: string): number | null {
+  const first = quote.split(/\.{3,}|…|\[\.\.\.\]/)[0] ?? "";
+  const words = first.match(/[\p{L}\p{N}]+/gu);
+  if (!words?.length) return null;
+  const pattern = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^\\p{L}\\p{N}]+");
+  const m = new RegExp(pattern, "iu").exec(source);
+  return m ? m.index : null;
+}
+
 const WORD_NUMBERS: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,

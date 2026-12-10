@@ -27,13 +27,23 @@ export function chunkDocument(pages: Page[]): ChunkDraft[] {
 
   const flush = (withOverlap: boolean) => {
     if (!parts.length) return;
-    const content = parts.map((p) => p.text).join("\n").trim();
+    const raw = parts.map((p) => p.text).join("\n");
+    const lead = raw.length - raw.trimStart().length;
+    const content = raw.trim();
     const nums = parts.map((p) => p.page).filter((n): n is number => n !== null);
+    // Where each page starts inside `content`, so a quote can be traced to its exact page.
+    const pageMap: [number, number][] = [];
+    let offset = -lead;
+    for (const p of parts) {
+      if (p.page !== null && pageMap[pageMap.length - 1]?.[1] !== p.page) pageMap.push([Math.max(0, offset), p.page]);
+      offset += p.text.length + 1;
+    }
     if (content && parts.some((p) => p.type !== "heading")) {
       chunks.push({
         ordinal: chunks.length,
         pageStart: nums.length ? Math.min(...nums) : null,
         pageEnd: nums.length ? Math.max(...nums) : null,
+        pageMap,
         section: chunkSection,
         kind: parts.some((p) => p.type === "table") ? "table" : "text",
         content,

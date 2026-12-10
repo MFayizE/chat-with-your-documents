@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { TARGET_CHARS, chunkDocument } from "../src/ingest/chunker.js";
 import { detectKind, extract, textToBlocks } from "../src/ingest/extract.js";
 import type { Page } from "../src/ingest/types.js";
+import { quotePage } from "../src/rag/answer.js";
 
 const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`../eval/fixtures/${name}`, import.meta.url)));
 
@@ -24,6 +25,19 @@ describe("PDF extraction", () => {
     const sla = chunks.find((c) => c.content.includes("service credit"));
     expect(sla?.section).toBe("Service level agreement");
     expect(sla?.pageStart).toBe(2);
+  });
+
+  it("traces a quote to the exact page when a table chunk spans two pages", async () => {
+    const ex = await extract("pdf", fixture("northwind-pricing-2026.pdf"), 100);
+    const page2Table = ex.pages[1]!.blocks.find((b) => b.kind === "table");
+    expect(page2Table).toBeDefined();
+    const firstRowOnPage2 = page2Table!.kind === "table" ? page2Table!.rows[0]!.join(" | ") : "";
+
+    const chunk = chunkDocument(ex.pages).find((c) => c.content.includes(firstRowOnPage2))!;
+    expect([chunk.pageStart, chunk.pageEnd]).toEqual([1, 2]);
+    expect(quotePage(chunk, "Starter | India | 11.40 | 1")).toEqual({ start: 1, end: 1 });
+    expect(quotePage(chunk, firstRowOnPage2)).toEqual({ start: 2, end: 2 });
+    expect(quotePage(chunk, "Enterprise | UAE | 249.00 | 25")).toEqual({ start: 2, end: 2 });
   });
 
   it("refuses PDFs above the page limit", async () => {

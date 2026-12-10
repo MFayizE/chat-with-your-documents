@@ -191,10 +191,10 @@ async function insertChunks(
   for (let i = 0; i < drafts.length; i += BATCH) {
     const slice = drafts.slice(i, i + BATCH);
     await c.query(
-      `INSERT INTO chunks (user_id, document_id, version_id, ordinal, page_start, page_end, section, kind, content, embedding)
-       SELECT $1, $2, $3, t.ordinal, t.page_start, t.page_end, t.section, t.kind, t.content, t.embedding::vector
-       FROM unnest($4::int[], $5::int[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[])
-         AS t(ordinal, page_start, page_end, section, kind, content, embedding)`,
+      `INSERT INTO chunks (user_id, document_id, version_id, ordinal, page_start, page_end, page_map, section, kind, content, embedding)
+       SELECT $1, $2, $3, t.ordinal, t.page_start, t.page_end, t.page_map::jsonb, t.section, t.kind, t.content, t.embedding::vector
+       FROM unnest($4::int[], $5::int[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
+         AS t(ordinal, page_start, page_end, page_map, section, kind, content, embedding)`,
       [
         v.user_id,
         v.document_id,
@@ -202,6 +202,7 @@ async function insertChunks(
         slice.map((d) => d.ordinal),
         slice.map((d) => d.pageStart),
         slice.map((d) => d.pageEnd),
+        slice.map((d) => JSON.stringify(d.pageMap)),
         slice.map((d) => d.section),
         slice.map((d) => d.kind),
         slice.map((d) => d.content),

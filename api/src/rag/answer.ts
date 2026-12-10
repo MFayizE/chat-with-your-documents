@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { provider } from "../llm/provider.js";
 import { retrieve, type Retrieved } from "./retrieve.js";
-import { tokens, verifyAnswer, type RemovalReason } from "./verify.js";
+import { quoteOffset, tokens, verifyAnswer, type RemovalReason } from "./verify.js";
 
 export const ANSWER_SYSTEM = `You answer questions using ONLY the numbered sources you are given. The sources are excerpts from the user's own documents.
 
@@ -68,6 +68,9 @@ export type AnswerCitation = {
   kind: "cite" | "closest";
   source: Retrieved;
   quote: string;
+  /** The page(s) of the quoted words: exact when the quote can be located, else the chunk's range. */
+  pageStart: number | null;
+  pageEnd: number | null;
 };
 
 export type AnswerResult = {
@@ -129,6 +132,8 @@ export async function answerQuestion(
         kind: "closest" as const,
         source: s,
         quote: excerpt(s.content),
+        pageStart: s.pageStart,
+        pageEnd: s.pageEnd,
       })),
     };
   }
@@ -145,7 +150,9 @@ export async function answerQuestion(
       if (!marker) {
         marker = citations.length + 1;
         byKey.set(key, marker);
-        citations.push({ marker, kind: "cite", source: sources[c.source - 1]!, quote: c.quote.trim() });
+        const source = sources[c.source - 1]!;
+        const page = quotePage(source, c.quote);
+        citations.push({ marker, kind: "cite", source, quote: c.quote.trim(), pageStart: page.start, pageEnd: page.end });
       }
       return marker;
     }),
@@ -193,6 +200,14 @@ async function condense(question: string, history: HistoryTurn[]): Promise<strin
   } catch {
     return question;
   }
+}
+
+export function quotePage(s: Pick<Retrieved, "content" | "pageMap" | "pageStart" | "pageEnd">, quote: string) {
+  const at = quoteOffset(s.content, quote);
+  if (at === null || !s.pageMap?.length) return { start: s.pageStart, end: s.pageEnd };
+  let page = s.pageMap[0]![1];
+  for (const [offset, p] of s.pageMap) if (offset <= at) page = p;
+  return { start: page, end: page };
 }
 
 function excerpt(s: string, max = 700): string {

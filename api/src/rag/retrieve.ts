@@ -9,6 +9,7 @@ export type Retrieved = {
   versionNumber: number;
   pageStart: number | null;
   pageEnd: number | null;
+  pageMap: [number, number][];
   section: string | null;
   kind: "text" | "table";
   content: string;
@@ -63,7 +64,7 @@ export async function retrieve(
      )
      SELECT c.id AS "chunkId", c.document_id AS "documentId", c.version_id AS "versionId",
             d.title AS "documentTitle", dv.version_number AS "versionNumber",
-            c.page_start AS "pageStart", c.page_end AS "pageEnd", c.section, c.kind, c.content,
+            c.page_start AS "pageStart", c.page_end AS "pageEnd", c.page_map AS "pageMap", c.section, c.kind, c.content,
             f.score::float8 AS score, f.sim::float8 AS similarity
      FROM fused f
      JOIN chunks c ON c.id = f.id

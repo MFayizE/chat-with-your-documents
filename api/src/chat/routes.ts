@@ -251,8 +251,8 @@ export function chatRouter() {
             cite.quote,
             cite.source.documentTitle,
             cite.source.versionNumber,
-            cite.source.pageStart,
-            cite.source.pageEnd,
+            cite.pageStart,
+            cite.pageEnd,
           ],
         );
       }

@@ -20,6 +20,8 @@ export type ChunkDraft = {
   ordinal: number;
   pageStart: number | null;
   pageEnd: number | null;
+  /** [character offset in content, page number] at each page change. */
+  pageMap: [number, number][];
   section: string | null;
   kind: "text" | "table";
   content: string;
