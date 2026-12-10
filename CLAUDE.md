@@ -9,6 +9,20 @@ Instructions for AI coding agents working in this repository.
 - `api/`: Express 5 + TypeScript (ESM, NodeNext), Postgres + pgvector, Gemini via `@google/genai`.
 - `web/`: Next.js 16 App Router + Tailwind CSS 4. This Next.js version differs from older training data: read `web/AGENTS.md` and the guides in `node_modules/next/dist/docs/` before changing web code.
 
+## Architecture map
+
+Browser -> Next.js (backend-for-frontend, proxies `/api/*`) -> Express API -> Postgres + pgvector. Gemini sits behind `llm/provider.ts`. In Docker Compose and on Railway the API has no public address. Diagram: README.md. Paths below are relative to `api/src/` unless they start with `web/`, `api/` or `e2e/`.
+
+| Path | Flow | Modules |
+|---|---|---|
+| Ingest | Check the bytes, store a queued `document_versions` row; the worker claims it (`FOR UPDATE SKIP LOCKED`), then extract, chunk, embed, summarize and flag text aimed at AI, then swap versions in one transaction | `documents/routes.ts`, `ingest/worker.ts`, `ingest/extract.ts`, `ingest/extract-pdf.ts`, `ingest/chunker.ts`, `ingest/summarize.ts`, `ingest/instructions.ts` |
+| Query | Rewrite follow-ups as standalone questions, run hybrid retrieval (vector + full text with RRF, keyword-only if embedding fails), generate JSON against a schema, verify deterministically, then store messages and citations in one transaction | `chat/routes.ts`, `rag/answer.ts`, `rag/retrieve.ts`, `rag/verify.ts` |
+| Models | Provider interface; the Gemini client retries with jittered backoff and falls back to a second answer model; a deterministic fake runs in tests and with `FAKE_LLM=1` | `llm/provider.ts`, `llm/gemini.ts`, `llm/fake.ts` |
+| Auth | scrypt passwords, hashed session tokens, per-account and per-IP rate limits | `auth/` |
+| Data | `users`, `sessions`, `documents`, `document_versions` (bytes, status, summary), `chunks` (text, vector, tsvector, page map), `conversations`, `messages`, `citations`, `question_log`; migrations run at startup | `api/migrations/`, `db/` |
+| Web | Workspace shell, documents panel (upload, versions, progress), answer and source panels, typed API client | `web/components/`, `web/lib/api.ts` |
+| Tests | Integration tests (real Postgres, fake provider), Playwright (one test per requirement), real-model eval | `api/test/`, `e2e/`, `api/eval/` |
+
 ## Commands
 
 ```bash
