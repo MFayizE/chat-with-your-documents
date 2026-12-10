@@ -95,7 +95,7 @@ export function chatRouter() {
 
   const askLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: process.env.NODE_ENV === "test" ? 1000 : 15,
+    limit: process.env.NODE_ENV === "test" ? 1000 : config.MAX_QUESTIONS_PER_MINUTE,
     keyGenerator: (req) => req.user?.id ?? "anon",
     standardHeaders: "draft-8",
     legacyHeaders: false,

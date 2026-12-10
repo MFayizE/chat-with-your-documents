@@ -7,7 +7,12 @@ const schema = z.object({
   // The browser origin allowed to make state-changing requests (CSRF check).
   APP_ORIGIN: z.string().default("http://localhost:3000"),
   GEMINI_API_KEY: z.string().optional(),
-  ANSWER_MODEL: z.string().default("gemini-3.8-flash"),
+  // Picked with `npm run eval`: same pass rate as gemini-3.8-flash on our cases at a fraction
+  // of the latency, and 3.8 returned 503 "high demand" during testing. See README.
+  ANSWER_MODEL: z.string().default("gemini-3.6-flash"),
+  ANSWER_FALLBACK_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  // Thinking level for the answer model: "low", "medium" or "high". Empty = model default.
+  ANSWER_THINKING: z.string().default("low"),
   FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
   EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   // Per-user limits so one account cannot burn the whole API budget.
@@ -15,6 +20,7 @@ const schema = z.object({
   MAX_PAGES: z.coerce.number().default(600),
   MAX_DOCUMENTS_PER_USER: z.coerce.number().default(50),
   MAX_QUESTIONS_PER_DAY: z.coerce.number().default(200),
+  MAX_QUESTIONS_PER_MINUTE: z.coerce.number().default(15),
 });
 
 export type Config = z.infer<typeof schema>;

@@ -91,8 +91,12 @@ export type Verification = {
   removed: RemovalReason[];
 };
 
-/** `sources[i - 1]` is the text of source number i, as shown to the model. */
-export function verifyAnswer(raw: RawAnswer, sources: string[]): Verification {
+/**
+ * `sources[i - 1]` is the text of source number i, as shown to the model. Numbers the user
+ * typed in the question may be repeated in the answer ("at 99.2% uptime, the credit is 10%").
+ */
+export function verifyAnswer(raw: RawAnswer, sources: string[], question = ""): Verification {
+  const fromQuestion = numbersIn(question);
   const statements: VerifiedStatement[] = [];
   const removed: RemovalReason[] = [];
   if (!raw.answer_found) return { statements, removed };
@@ -115,7 +119,7 @@ export function verifyAnswer(raw: RawAnswer, sources: string[]): Verification {
       removed.push("quote_not_found");
       continue;
     }
-    const allowed = new Set<string>();
+    const allowed = new Set<string>(fromQuestion);
     for (const c of valid) for (const n of numbersInSource(sources[c.source - 1]!)) allowed.add(n);
     const unsupported = [...numbersIn(text)].filter((n) => !allowed.has(n));
     if (unsupported.length) {

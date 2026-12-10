@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
 import { EMBEDDING_DIMENSIONS, config } from "../config.js";
 import { log } from "../log.js";
 import { normalize, type LlmProvider } from "./provider.js";
@@ -10,7 +10,7 @@ function isRetryable(err: unknown): boolean {
   return /\b(429|500|502|503|504)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|fetch failed|ECONNRESET/i.test(msg);
 }
 
-async function withRetry<T>(what: string, fn: () => Promise<T>, attempts = 5): Promise<T> {
+async function withRetry<T>(what: string, fn: () => Promise<T>, attempts = 6): Promise<T> {
   let delay = 1000;
   for (let i = 1; ; i++) {
     try {
@@ -62,21 +62,43 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async generateJson(req: Parameters<LlmProvider["generateJson"]>[0]) {
-    const model = req.tier === "answer" ? config.ANSWER_MODEL : config.FAST_MODEL;
-    const res = await withRetry("generate", () =>
-      this.ai.models.generateContent({
-        model,
-        contents: [{ role: "user", parts: [{ text: req.prompt }] }],
-        config: {
-          systemInstruction: req.system,
-          temperature: 0,
-          responseMimeType: "application/json",
-          responseJsonSchema: req.schema,
-        },
-      }),
-    );
-    const text = res.text;
-    if (!text) throw new Error(`Empty response from ${model} (finish: ${res.candidates?.[0]?.finishReason})`);
-    return JSON.parse(text) as unknown;
+    // Answers fall back to a second model when the first is overloaded (Gemini returns 503
+    // "high demand" at peak times). The fallback's output goes through the same verification.
+    const models =
+      req.tier === "answer"
+        ? [...new Set([config.ANSWER_MODEL, config.ANSWER_FALLBACK_MODEL].filter(Boolean))]
+        : [config.FAST_MODEL];
+    let lastErr: unknown;
+    for (const [i, model] of models.entries()) {
+      const isLast = i === models.length - 1;
+      try {
+        const res = await withRetry(
+          "generate",
+          () =>
+            this.ai.models.generateContent({
+              model,
+              contents: [{ role: "user", parts: [{ text: req.prompt }] }],
+              config: {
+                systemInstruction: req.system,
+                temperature: 0,
+                responseMimeType: "application/json",
+                responseJsonSchema: req.schema,
+                ...(req.tier === "answer" && i === 0 && config.ANSWER_THINKING
+                  ? { thinkingConfig: { thinkingLevel: config.ANSWER_THINKING.toUpperCase() as ThinkingLevel } }
+                  : {}),
+              },
+            }),
+          isLast ? 4 : 2,
+        );
+        const text = res.text;
+        if (!text) throw new Error(`Empty response from ${model} (finish: ${res.candidates?.[0]?.finishReason})`);
+        return JSON.parse(text) as unknown;
+      } catch (err) {
+        lastErr = err;
+        if (isLast || !isRetryable(err)) throw err;
+        log.warn("answer model unavailable, falling back", { from: model, to: models[i + 1] });
+      }
+    }
+    throw lastErr;
   }
 }

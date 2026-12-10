@@ -112,7 +112,11 @@ export async function answerQuestion(
       schema: ANSWER_SCHEMA,
     }),
   );
-  const { statements, removed } = verifyAnswer(raw, sources.map((s) => s.content));
+  const { statements, removed } = verifyAnswer(
+    raw,
+    sources.map((s) => s.content),
+    `${question}\n${standalone}`,
+  );
 
   if (!statements.length) {
     // Nothing verifiable: say so, and show the closest passages so the user can judge.

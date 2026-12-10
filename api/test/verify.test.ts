@@ -98,6 +98,16 @@ describe("verifyAnswer", () => {
     expect(v.removed).toEqual(["unsupported_number"]);
   });
 
+  it("allows numbers the user wrote in the question", () => {
+    const raw = {
+      answer_found: true,
+      statements: [{ text: "At 99.2% uptime the credit is 10%.", citations: [{ source: 1, quote: "falls below 99.5%, the customer receives a service credit of 10%" }] }],
+    };
+    const src = ["If monthly uptime falls below 99.5%, the customer receives a service credit of 10% of that month's fee."];
+    expect(verifyAnswer(raw, src).removed).toEqual(["unsupported_number"]);
+    expect(verifyAnswer(raw, src, "What credit do I get at 99.2% uptime?").statements).toHaveLength(1);
+  });
+
   it("accepts spelled-out numbers in the source", () => {
     const v = verifyAnswer(
       {
