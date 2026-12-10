@@ -3,7 +3,7 @@
 Upload PDFs, Word files, text or Markdown, then ask questions in plain language. Every answer shows the exact words it came from. When the answer is not in your documents, the app says so instead of guessing.
 
 - **Live app:** https://web-production-df9b7155.up.railway.app
-- **Demo video:** TODO_VIDEO_URL
+- **Demo video:** https://www.youtube.com/watch?v=lft4Gc3mNkQ
 
 Built for the ViralLens take-home. TypeScript throughout: Next.js + Tailwind CSS frontend, Express backend, Postgres with pgvector, Gemini for embeddings and answers.
 
