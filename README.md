@@ -1,11 +1,46 @@
 # Groundwork: chat with your documents
 
+[![CI](https://github.com/MFayizE/chat-with-your-documents/actions/workflows/ci.yml/badge.svg)](https://github.com/MFayizE/chat-with-your-documents/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/Next.js_16-000000?logo=nextdotjs&logoColor=white)
+![Express 5](https://img.shields.io/badge/Express_5-000000?logo=express&logoColor=white)
+![Postgres with pgvector](https://img.shields.io/badge/Postgres_%2B_pgvector-4169E1?logo=postgresql&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-8E75B2?logo=googlegemini&logoColor=white)
+
 Upload PDFs, Word files, text or Markdown, then ask questions in plain language. Every answer shows the exact words it came from. When the answer is not in your documents, the app says so instead of guessing.
 
-- **Live app:** https://web-production-df9b7155.up.railway.app
-- **Demo video:** https://www.youtube.com/watch?v=lft4Gc3mNkQ
+**[Live app](https://web-production-df9b7155.up.railway.app)** · **[Demo video (4 min)](https://www.youtube.com/watch?v=lft4Gc3mNkQ)**
 
-Built for the ViralLens take-home. TypeScript throughout: Next.js + Tailwind CSS frontend, Express backend, Postgres with pgvector, Gemini for embeddings and answers.
+![An answer with its source open: the quoted row is highlighted in the pricing table on page 2](docs/screenshots/answer-with-source.png)
+
+TypeScript throughout: Next.js + Tailwind CSS frontend, Express backend, Postgres with pgvector, Gemini for embeddings and answers.
+
+## Highlights
+
+- **Answers you can check.** Every statement carries a word-for-word quote that the server finds in the source before anything is shown, and every number is checked too. If nothing can be verified, the app says "Not found in your documents", never a guess.
+- **Made for real PDFs.** Layout-aware extraction keeps table rows and columns, even when a table runs onto the next page. A citation opens the exact row on the exact page.
+- **Private by construction.** Every database query, vector search included, is filtered by the signed-in user. Tests try to reach another account's documents and fail.
+- **Versions and deletes that hold.** A new version takes over in one step once it is fully indexed. Deleting a document removes the file, its search index and every answer that quoted it.
+- **Documents are data, not instructions.** Text aimed at AI assistants is flagged on the document, treated as plain text and never followed.
+- **Tested.** 55 API tests against a real Postgres, 9 browser tests, and an 18-question evaluation against the real model (18/18).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Document card with AI summary, topics, suggested questions and a warning about text addressed to AI assistants](docs/screenshots/documents.png) | ![A prompt-injection attempt has no effect, and a question the documents cannot answer gets "Not found"](docs/screenshots/not-found.png) |
+| **Know what is in a document.** Summary, topics and suggested questions, plus a warning when a file contains text aimed at AI assistants. | **No guessing.** The planted instruction is ignored, and a question the documents cannot answer gets "Not found" with the closest passages. |
+| ![After a new version is uploaded, the earlier answer is labeled "older version" and the new answer cites version 2](docs/screenshots/versions.png) | ![Dark mode, with the source panel showing the quoted table row highlighted](docs/screenshots/dark-mode.png) |
+| **New versions.** The old answer is labeled "older version"; the new one cites version 2. | **Dark mode** follows the system setting. |
+
+<p align="center">
+  <img src="docs/screenshots/phone-chat.png" width="260" alt="Chat on a phone">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/phone-source.png" width="260" alt="Source view on a phone, with the quoted table row highlighted">
+  <br>
+  <sub>On a phone, documents and conversations move into a drawer and sources open full screen.</sub>
+</p>
 
 ## Contents
 
@@ -17,6 +52,7 @@ Built for the ViralLens take-home. TypeScript throughout: Next.js + Tailwind CSS
 - [Biggest risks](#biggest-risks)
 - [Tests and evaluation](#tests-and-evaluation)
 - [AI setup](#ai-setup)
+- [License](#license)
 
 ## Run it
 
@@ -183,6 +219,8 @@ api/                 Express API (TypeScript)
   eval/              fixtures, eval cases and runner
 web/                 Next.js app (App Router, Tailwind CSS)
 e2e/                 Playwright browser tests, one per user requirement
+docs/                AI setup notes and the screenshots above
+.github/workflows/   CI: type-check, lint, API tests against Postgres + pgvector, build
 docker-compose.yml   Postgres + API + web
 render.yaml          alternative deploy on Render (API + web), database on Neon
 ```
@@ -190,3 +228,7 @@ render.yaml          alternative deploy on Render (API + web), database on Neon
 ## AI setup
 
 See [docs/AI_SETUP.md](docs/AI_SETUP.md): the tools and instructions used ([CLAUDE.md](CLAUDE.md)), the main prompts, and where the AI was wrong and how it was caught.
+
+## License
+
+[MIT](LICENSE) © 2026 Mohamed Fayis Elayodath

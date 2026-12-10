@@ -1,6 +1,7 @@
 {
-  "name": "virallens-docs-chat",
+  "name": "groundwork",
   "private": true,
+  "license": "MIT",
   "workspaces": [
     "api",
     "web"

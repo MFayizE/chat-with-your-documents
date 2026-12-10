@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    services:
+      # Same image as docker-compose.yml: Postgres with the pgvector extension.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: virallens
+          POSTGRES_PASSWORD: virallens
+          POSTGRES_DB: virallens
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U virallens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check and lint
+        run: npm run lint
+      # API tests run against the real Postgres above, with a deterministic fake model (no API key).
+      - name: API tests
+        run: npm test
+      - name: Build
+        run: npm run build
