@@ -1,0 +1,56 @@
+import cookieParser from "cookie-parser";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { authRouter } from "./auth/routes.js";
+import { chatRouter } from "./chat/routes.js";
+import { config } from "./config.js";
+import { pool } from "./db/pool.js";
+import { documentsRouter } from "./documents/routes.js";
+import { HttpError, errorHandler } from "./http/errors.js";
+import { log } from "./log.js";
+
+/**
+ * CSRF guard. The session cookie is SameSite=Lax, and on top of that any state-changing request
+ * that carries an Origin header must come from the app's own origin.
+ */
+function sameOrigin(req: Request, _res: Response, next: NextFunction) {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const origin = req.get("origin");
+  if (origin && origin !== config.APP_ORIGIN) throw new HttpError(403, "Cross-site request blocked.");
+  next();
+}
+
+export function createApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+  app.use((req, res, next) => {
+    const t = Date.now();
+    res.on("finish", () => {
+      if (req.path !== "/api/health") {
+        log.info("http", { method: req.method, path: req.route?.path ?? req.path, status: res.statusCode, ms: Date.now() - t });
+      }
+    });
+    next();
+  });
+  app.use(express.json({ limit: "100kb" }));
+  app.use(cookieParser());
+  app.use(sameOrigin);
+
+  app.get("/api/health", async (_req, res) => {
+    await pool.query("SELECT 1");
+    res.json({ ok: true });
+  });
+  app.use("/api/auth", authRouter());
+  app.use("/api/documents", documentsRouter());
+  app.use("/api", chatRouter());
+  app.use("/api", (_req, _res) => {
+    throw new HttpError(404, "Not found.");
+  });
+  app.use(errorHandler);
+  return app;
+}

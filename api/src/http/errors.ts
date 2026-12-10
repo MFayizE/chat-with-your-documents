@@ -1,0 +1,36 @@
+import type { ErrorRequestHandler } from "express";
+import { MulterError } from "multer";
+import { ZodError } from "zod";
+import { log } from "../log.js";
+
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export const notFound = (what = "Not found") => new HttpError(404, what);
+
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: err.message, code: err.code });
+    return;
+  }
+  if (err instanceof ZodError) {
+    res.status(400).json({ error: err.issues[0]?.message ?? "Invalid request" });
+    return;
+  }
+  if (err instanceof MulterError) {
+    const message =
+      err.code === "LIMIT_FILE_SIZE" ? "That file is too large." : "The upload could not be read.";
+    res.status(413).json({ error: message });
+    return;
+  }
+  // Never echo internals (or document text) back to the client.
+  log.error("unhandled error", { path: req.path, error: (err as Error)?.message, stack: (err as Error)?.stack });
+  res.status(500).json({ error: "Something went wrong. Please try again." });
+};
