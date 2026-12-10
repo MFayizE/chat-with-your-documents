@@ -36,18 +36,33 @@ npm install
 npm run db      # Postgres + pgvector on localhost:5433
 npm run dev     # API on :4000, web on :3000 (the web app proxies /api to the API)
 npm test        # API tests against a real Postgres, with a fake model
+npm run e2e     # browser tests (Playwright, installed Edge), with the offline model
 npm run eval    # end-to-end eval against the real model (needs GEMINI_API_KEY)
 ```
 
 Configuration lives in [`api/src/config.ts`](api/src/config.ts): models, file size and page limits, per-user quotas.
 
-**Deploy** (Render + Neon, both have free tiers): [`render.yaml`](render.yaml) defines two Docker services, `groundwork-api` and `groundwork-web`.
+**Deploy on Railway.** Three services in one project. Nothing sleeps, so there is no cold start.
 
-1. Create a Neon project and copy its connection string (it ends in `?sslmode=require`). The API enables pgvector and runs migrations on start.
-2. In Render, create a Blueprint from this repo. Fill in `DATABASE_URL`, `GEMINI_API_KEY`, `APP_ORIGIN` (the web service's public URL) and `API_URL` (the API service's public URL).
-3. `API_URL` is baked into the web build, so if a URL changes, update it and redeploy the web service.
+1. Add the **pgvector** Postgres template (Railway's plain Postgres image does not include the extension). The API enables `vector` and runs migrations on start.
+2. Add a service from this GitHub repo, name it `api`, and set these variables:
+   - `RAILWAY_DOCKERFILE_PATH=api/Dockerfile`
+   - `PORT=4000`
+   - `DATABASE_URL=${{pgvector.DATABASE_URL}}` (use your database service's name)
+   - `GEMINI_API_KEY`
+   - `APP_ORIGIN`: the web service's public URL from step 3
 
-Free instances sleep when idle, so the first request after a while takes up to a minute.
+   Set the health check path to `/api/health`. Do not give it a public domain: only the web service talks to the API.
+3. Add a second service from the same repo, name it `web`, and set `RAILWAY_DOCKERFILE_PATH=web/Dockerfile`, `PORT=3000` and `API_URL=http://api.railway.internal:4000`. Generate a public domain on port 3000, then set `APP_ORIGIN` on `api` to that URL.
+
+Notes:
+
+- Both services build from the repository root, because the Dockerfiles share the npm workspace lockfile.
+- `API_URL` is fixed when the web image is built, so redeploy the web service after changing it. The web server reaches the API over Railway's private network.
+- `APP_ORIGIN` must match the web URL exactly (`https://`, no trailing slash), or sign-in and uploads are rejected as cross-site requests.
+- Keep the database on Railway rather than a scale-to-zero service such as Neon. The API checks its job queue every 1.5 seconds, which would keep such a database awake all the time.
+
+**Alternative: Render + Neon**, both with free tiers. [`render.yaml`](render.yaml) defines the two services. Use Neon's connection string (it ends in `?sslmode=require`) as `DATABASE_URL`, and the API service's public URL as `API_URL`. Free Render instances sleep when idle, so the first request after a while takes up to a minute.
 
 ## How it works
 
@@ -169,7 +184,7 @@ api/                 Express API (TypeScript)
 web/                 Next.js app (App Router, Tailwind CSS)
 e2e/                 Playwright browser tests, one per user requirement
 docker-compose.yml   Postgres + API + web
-render.yaml          Render deploy (API + web), database on Neon
+render.yaml          alternative deploy on Render (API + web), database on Neon
 ```
 
 ## AI setup
