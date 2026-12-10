@@ -1,0 +1,30 @@
+# Render Blueprint: two free Docker web services.
+# Postgres with pgvector comes from Neon (free tier) through DATABASE_URL; migrations run on API start.
+# Values marked "sync: false" are asked for when the Blueprint is created. See README "Deploy".
+services:
+  - type: web
+    name: groundwork-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: .
+    dockerfilePath: ./api/Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL # Neon connection string, with ?sslmode=require
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_ORIGIN # public URL of groundwork-web, for example https://groundwork-web.onrender.com
+        sync: false
+
+  - type: web
+    name: groundwork-web
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: .
+    dockerfilePath: ./web/Dockerfile
+    envVars:
+      - key: API_URL # public URL of groundwork-api; read at build time, so redeploy after changing it
+        sync: false

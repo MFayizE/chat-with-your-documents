@@ -4,7 +4,8 @@ import { config } from "../config.js";
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   max: 10,
-  ssl: /sslmode=require/.test(config.DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
+  // Hosted Postgres (for example Neon) asks for sslmode=require; verify its certificate rather than trusting any.
+  ssl: /sslmode=(require|verify-full)/.test(config.DATABASE_URL) ? { rejectUnauthorized: true } : undefined,
 });
 
 export type Db = pg.Pool | pg.PoolClient;

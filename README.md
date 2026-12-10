@@ -41,6 +41,14 @@ npm run eval    # end-to-end eval against the real model (needs GEMINI_API_KEY)
 
 Configuration lives in [`api/src/config.ts`](api/src/config.ts): models, file size and page limits, per-user quotas.
 
+**Deploy** (Render + Neon, both have free tiers): [`render.yaml`](render.yaml) defines two Docker services, `groundwork-api` and `groundwork-web`.
+
+1. Create a Neon project and copy its connection string (it ends in `?sslmode=require`). The API enables pgvector and runs migrations on start.
+2. In Render, create a Blueprint from this repo. Fill in `DATABASE_URL`, `GEMINI_API_KEY`, `APP_ORIGIN` (the web service's public URL) and `API_URL` (the API service's public URL).
+3. `API_URL` is baked into the web build, so if a URL changes, update it and redeploy the web service.
+
+Free instances sleep when idle, so the first request after a while takes up to a minute.
+
 ## How it works
 
 ```mermaid
